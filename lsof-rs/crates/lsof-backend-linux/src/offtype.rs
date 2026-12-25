@@ -123,9 +123,7 @@ mod tests {
         assert!(!probe(Path::new("/"), Path::new("/nonexistent/lsof-rs")));
         // An `fdinfo` of the test's own making, for whatever number the
         // probe's descriptor gets: every number that is free now.
-        let dir = std::env::temp_dir().join(format!("lsof-rs-offtype-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testdir::TestDir::new("offtype");
         let all = |text: &str| {
             for fd in 0..64 {
                 std::fs::write(dir.join(fd.to_string()), text).unwrap();
@@ -154,7 +152,7 @@ mod tests {
         // No writer ever opens them: a probe that waited would never
         // return, so it is made on a thread of its own and given ten seconds.
         let (tx, rx) = std::sync::mpsc::channel();
-        let fdinfo = dir.clone();
+        let fdinfo = dir.to_path_buf();
         std::thread::spawn(move || {
             let _ = tx.send(probe(Path::new("/"), &fdinfo));
         });
@@ -162,6 +160,5 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the probe waited on a FIFO");
         assert!(!told);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

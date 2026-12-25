@@ -11,6 +11,21 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — FreeBSD, from a review of the first-run work (2026-12-25)
+Both followed from the C's source and tested on Linux; neither has been run
+on FreeBSD yet:
+- **A bare `-i` with `-s TCP:<state>` is located by the rows it lists**
+  (181): `-a -p P -i 4 -s TCP:ESTABLISHED` listed P's IPv6 connection and
+  exited 1, where the C exits 0; and `-V` did not say `no Internet files
+  located` where only a socket of no included state was there.
+- **lsof keeps its ends of the helper's pipes at the C's numbers**, 4 and 5,
+  on a run that names a path (144): the helper's `/dev/null` had taken 3 and
+  moved them to 5 and 6.
+
+Two unit tests of the Linux backend made their files in a directory of the
+shared temp directory whose name another local user could predict; they use
+a private one, `TestDir`.
+
 ### Fixed — FreeBSD, after the two reviews of the third run (2026-11-21)
 A parity review and a safety review of the fixes below, in the same
 FreeBSD 14.5 guest; what they found, measured there before and after

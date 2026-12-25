@@ -62,8 +62,9 @@
 
 use std::cell::RefCell;
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -598,7 +599,8 @@ pub fn helper_command(program: impl AsRef<OsStr>, args: &[&OsStr]) -> io::Result
 /// it starts, `open("/dev/null", O_RDWR)` (`main.c:178`), and an open for
 /// both never waits on a FIFO: each side finds the other there (FreeBSD's
 /// `fifo_open()`; measured on FreeBSD 14.5 and on Linux). The same open,
-/// then, with nothing added to it.
+/// then, with nothing added to it but that it is moved out of the pipes'
+/// way ([`above_the_pipes`]).
 fn helper_command_with(
     program: impl AsRef<OsStr>,
     args: &[&OsStr],
@@ -608,6 +610,7 @@ fn helper_command_with(
         .read(true)
         .write(true)
         .open(null)?;
+    let stderr = above_the_pipes(stderr);
     let mut cmd = Command::new(program);
     cmd.args(args)
         .env_clear()
@@ -615,6 +618,31 @@ fn helper_command_with(
         .stdout(Stdio::piped())
         .stderr(stderr);
     Ok(cmd)
+}
+
+/// The lowest number the helper's `/dev/null` is moved to
+/// ([`above_the_pipes`]); the Linux backend's `NULL_ABOVE`.
+const NULL_ABOVE: RawFd = 10;
+
+/// `null` at a number of [`NULL_ABOVE`] or more, above the ones the helper's
+/// pipes are made at, so that lsof keeps its ends of them at the C's
+/// numbers: the C's child gets no descriptor 2, so its pipes are the lowest
+/// free numbers, and lsof's ends 4 and 5 (`lib/misc.c:296`; DIVERGENCES
+/// 144). Each duplicate is the lowest number free, so the numbers below are
+/// held until one is high enough and then let go; that is done with `std`
+/// alone, where `fcntl(F_DUPFD_CLOEXEC, 10)` would be one more call declared
+/// `unsafe`. Where the descriptor limit leaves no room up there, `null`
+/// stays where it was opened.
+fn above_the_pipes(null: File) -> File {
+    let mut held = Vec::new();
+    let mut at = null;
+    while at.as_raw_fd() < NULL_ABOVE {
+        match at.try_clone() {
+            Ok(next) => held.push(std::mem::replace(&mut at, next)),
+            Err(_) => return held.into_iter().next().unwrap_or(at),
+        }
+    }
+    at
 }
 
 /// An error as another value, the same `errno` or words: what a launcher
@@ -1693,6 +1721,27 @@ mod tests {
         // No such file is no helper, with the error the open gave.
         let e = helper_command_with("/bin/sh", &[], &dir.0.join("none")).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::NotFound);
+    }
+
+    /// The helper's `/dev/null` is moved above the numbers its pipes are
+    /// made at, and is still the file that was opened; one that is up there
+    /// already is not moved.
+    #[test]
+    #[cfg_attr(miri, ignore = "it opens files")]
+    fn the_helpers_dev_null_is_out_of_the_pipes_way() {
+        use std::io::Seek;
+        let dir = Scratch::new("above");
+        let file = dir.0.join("as-null");
+        std::fs::write(&file, "abc").unwrap();
+        let mut opened = File::open(&file).unwrap();
+        opened.seek(io::SeekFrom::Start(1)).unwrap();
+        let mut moved = above_the_pipes(opened);
+        let at = moved.as_raw_fd();
+        assert!(at >= NULL_ABOVE, "{at}");
+        let mut rest = String::new();
+        moved.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "bc", "the same open file");
+        assert_eq!(above_the_pipes(moved).as_raw_fd(), at, "moved once");
     }
 
     /// Where `/dev/null` is a FIFO (a `/dev` that is not devfs) the start

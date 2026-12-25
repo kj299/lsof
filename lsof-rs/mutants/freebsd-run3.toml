@@ -431,3 +431,21 @@ rule = "a list no other entry shares loses its rows in place (safety INFO-1)"
 file = "crates/lsof-core/src/model.rs"
 old = "        match std::sync::Arc::get_mut(&mut self.0) {"
 new = "        match None::<&mut Vec<OpenFile>> {"
+
+# --- A review of the first-run work, 2026-12-25 (181, 144).
+
+[[mutant]]
+name = "bare-i-located-by-version"
+rule = "a FreeBSD bare -i is located by what it selects: with a state to include, a socket in it of either version, and no other (181)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/selection.rs"
+old = "            found.inet_all |= self.bare_inet_selects(f);"
+new = "            found.inet_all |= self.inet.all_matches(f);"
+
+[[mutant]]
+name = "helper-null-below-the-pipes"
+rule = "the helper's /dev/null is moved above the numbers its pipes are made at (144)"
+[[mutant.edit]]
+file = "crates/lsof-backend-freebsd/src/safefs.rs"
+old = "    while at.as_raw_fd() < NULL_ABOVE {"
+new = "    while at.as_raw_fd() < NULL_ABOVE && false {"
