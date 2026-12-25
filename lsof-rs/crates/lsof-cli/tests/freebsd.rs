@@ -127,6 +127,34 @@ fn the_helpers_descriptor_2_is_dev_null_open_both_ways() {
     );
 }
 
+/// With a path argument lsof keeps its ends of the helper's pipes at the
+/// C's numbers, 4 and 5: the helper's `/dev/null` is moved out of their way
+/// (DIVERGENCES 144).
+///
+/// Not yet run: there was no FreeBSD host when this was written. The
+/// numbers are the C's from its source (`lib/misc.c:296`: two `pipe()`s
+/// with 3 the lowest number free, then 3 and 6 closed).
+#[test]
+fn with_a_path_argument_lsof_keeps_the_cs_pipe_numbers() {
+    let out = Command::new("sh")
+        .args(["-c", "exec \"$0\" -n -P -a -p $$ -d 3-20 -F ft /"])
+        .arg(env!("CARGO_BIN_EXE_lsof"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("run sh");
+    let listed = text(&out.stdout);
+    let mut fd = "";
+    let mut pipes = Vec::new();
+    for line in listed.lines() {
+        match line.strip_prefix('f') {
+            Some(n) => fd = n,
+            None if line == "tPIPE" => pipes.push(fd),
+            None => {}
+        }
+    }
+    assert_eq!(pipes, ["4", "5"], "{listed}{}", text(&out.stderr));
+}
+
 /// `-K`: every thread of a process is listed with its TID, in a TID column
 /// and no TASKCMD; `-F` gives `K` after `p`.
 #[test]

@@ -1685,7 +1685,12 @@ impl Selection {
             for (hit, spec) in found.inet.iter_mut().zip(&self.inet.specs) {
                 *hit = *hit || spec.matches(f);
             }
-            found.inet_all |= self.inet.all_matches(f);
+            // The C sets `Fnet = 2` in `link_lfile()` from the same `SELNET`
+            // that selects the row (`lib/proc.c:896`), so the bare `-i` is
+            // located by what it selects: on FreeBSD, with a state to
+            // include, a socket in that state of either version, and no
+            // other (DIVERGENCES 181).
+            found.inet_all |= self.bare_inet_selects(f);
             found.nfs |= self.nfs_only && self.is_nfs_file(f);
             // `Ftask = 2` in `link_lfile()`: a file is linked when it
             // matched anything, and a task's files all inherit the task
@@ -5738,6 +5743,25 @@ mod tests {
         // An exclusion alone: `-i` as ever, less the excluded state.
         assert_eq!(kept(&with(None, &[], &[TcpState::Closed])), [12, 7]);
         assert_eq!(kept(&with(Some(4), &[], &[TcpState::Established])), [3, 7]);
+        // The bare `-i` is located by what it selects, as the C's `Fnet = 2`
+        // comes of the same `SELNET` (`lib/proc.c:896`): by the IPv6
+        // connection under `-i 4`, and not by a socket of no included state.
+        let located = |sel: &Selection, files: &[&OpenFile]| {
+            let mut p = who(10, "socks", 0, 10);
+            p.files = files.iter().map(|&f| f.clone()).collect::<Vec<_>>().into();
+            sel.locate(&[p]).inet_all
+        };
+        let est4 = with(Some(4), &[TcpState::Established], &[]);
+        assert!(located(&est4, &[&est6]), "-i 4 -s TCP:ESTABLISHED");
+        assert!(!located(&est4, &[&dgram]), "a UDP socket of version 4");
+        let listen = with(None, &[TcpState::Listen], &[]);
+        assert!(!located(&listen, &[&dgram]), "-i -s TCP:LISTEN");
+        // An exclusion alone leaves the version to decide.
+        let not_closed = with(Some(4), &[], &[TcpState::Closed]);
+        assert!(located(&not_closed, &[&dgram]));
+        assert!(!located(&not_closed, &[&est6]));
+        // And a state with no `-i` locates no `-i`.
+        assert!(!located(&states(&[TcpState::Closed], &[]), &[&closed]));
         // No `-s`: the version decides, and the UDP socket is listed.
         let mut plain = Selection::default();
         plain.inet.add_all(Some(4));

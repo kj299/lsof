@@ -938,9 +938,7 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore = "it makes files")]
     fn a_table_that_is_no_file_is_not_waited_on() {
-        let dir = std::env::temp_dir().join(format!("lsof-rs-mounts-kind-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testdir::TestDir::new("mounts-kind");
         let refused = |p: &Path| {
             format!(
                 "lsof: can't fopen({}, \"r\"): No such device or address",
@@ -1007,7 +1005,6 @@ mod tests {
             assert_eq!(read_capped(device, 1 << 12).unwrap_err(), refused(device));
             assert!(!has_type_in(device, 1 << 12, "proc"));
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Both reads of the table, the mounts and `-Z`'s types, stop at the
