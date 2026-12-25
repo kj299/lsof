@@ -129,27 +129,30 @@ fn the_helpers_descriptor_2_is_dev_null_open_both_ways() {
 
 /// With a path argument lsof keeps its ends of the helper's pipes at the
 /// C's numbers, 4 and 5: the helper's `/dev/null` is moved out of their way
-/// (DIVERGENCES 144).
-///
-/// Not yet run: there was no FreeBSD host when this was written. The
-/// numbers are the C's from its source (`lib/misc.c:296`: two `pipe()`s
-/// with 3 the lowest number free, then 3 and 6 closed).
+/// (DIVERGENCES 144). Measured on FreeBSD 14.5: 4 and 5 in the C, 5 and 6
+/// in lsof-rs before the move. The path is ORed with `-p`: under `-a` only
+/// the rows of the path are listed, and a pipe is none.
 #[test]
 fn with_a_path_argument_lsof_keeps_the_cs_pipe_numbers() {
-    let out = Command::new("sh")
-        .args(["-c", "exec \"$0\" -n -P -a -p $$ -d 3-20 -F ft /"])
-        .arg(env!("CARGO_BIN_EXE_lsof"))
+    let child = Command::new(env!("CARGO_BIN_EXE_lsof"))
+        .args(["-n", "-P", "-c", "lsof", "-F", "pft", "/dev/null"])
         .stdin(std::process::Stdio::null())
-        .output()
-        .expect("run sh");
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run lsof");
+    let own = format!("p{}", child.id());
+    let out = child.wait_with_output().expect("wait for lsof");
     let listed = text(&out.stdout);
-    let mut fd = "";
+    let (mut ours, mut fd) = (false, "");
     let mut pipes = Vec::new();
     for line in listed.lines() {
-        match line.strip_prefix('f') {
-            Some(n) => fd = n,
-            None if line == "tPIPE" => pipes.push(fd),
-            None => {}
+        if line.starts_with('p') {
+            ours = line == own;
+        } else if let Some(n) = line.strip_prefix('f') {
+            fd = n;
+        } else if ours && line == "tPIPE" && !["1", "2"].contains(&fd) {
+            pipes.push(fd);
         }
     }
     assert_eq!(pipes, ["4", "5"], "{listed}{}", text(&out.stderr));
