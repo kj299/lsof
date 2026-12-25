@@ -12,8 +12,7 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed — FreeBSD, from a review of the first-run work (2026-12-25)
-Both followed from the C's source and tested on Linux; neither has been run
-on FreeBSD yet:
+Both measured beside the C on FreeBSD 14.5 amd64, before and after the fix:
 - **A bare `-i` with `-s TCP:<state>` is located by the rows it lists**
   (181): `-a -p P -i 4 -s TCP:ESTABLISHED` listed P's IPv6 connection and
   exited 1, where the C exits 0; and `-V` did not say `no Internet files
