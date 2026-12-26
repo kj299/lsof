@@ -698,10 +698,12 @@ rule = "0xff is GetOpt's EOF, said and not counted (92)"
 file = "crates/lsof-cli/src/args.rs"
 old = '''                    early.tell();
                     fs.tell(&format!(
-                        "lsof: illegal option character: {}",'''
+                        "{}: illegal option character: {}",
+                        program(),'''
 new = '''                    early.line("illegal option character: \\xff");
                     fs.tell(&format!(
-                        "lsof: illegal option character: {}",'''
+                        "{}: illegal option character: {}",
+                        program(),'''
 
 [[mutant]]
 name = "option-0xff-names-from-next-word"

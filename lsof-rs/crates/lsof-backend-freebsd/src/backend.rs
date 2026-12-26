@@ -55,7 +55,10 @@ impl FreeBsdBackend {
                         }
                     }
                     if t.is_empty() {
-                        lsof_core::safefs::to_stderr("lsof: no character devices found");
+                        lsof_core::safefs::to_stderr(&format!(
+                            "{}: no character devices found",
+                            lsof_core::program::program()
+                        ));
                         lsof_core::safefs::exit(1);
                     }
                     t
@@ -157,7 +160,11 @@ impl<'a> Live<'a> {
             if let Some(e) = failed {
                 warn(
                     self.sel,
-                    &format!("lsof: WARNING -- reading PCBs failed: {}", errno(&e)),
+                    &format!(
+                        "{}: WARNING -- reading PCBs failed: {}",
+                        lsof_core::program::program(),
+                        errno(&e)
+                    ),
                 );
             }
             p
@@ -191,7 +198,11 @@ impl Env for Live<'_> {
                     Err(e) => {
                         warn(
                             self.sel,
-                            &format!("lsof: WARNING -- reading lockf list failed: {}", errno(&e)),
+                            &format!(
+                                "{}: WARNING -- reading lockf list failed: {}",
+                                lsof_core::program::program(),
+                                errno(&e)
+                            ),
                         );
                         Vec::new()
                     }
@@ -248,7 +259,11 @@ impl Env for Live<'_> {
                     .unwrap_or_else(|e| {
                         warn(
                             self.sel,
-                            &format!("lsof: WARNING -- reading xfile list failed: {}", errno(&e)),
+                            &format!(
+                                "{}: WARNING -- reading xfile list failed: {}",
+                                lsof_core::program::program(),
+                                errno(&e)
+                            ),
                         );
                         HashMap::new()
                     })
@@ -301,7 +316,10 @@ fn rows_of(
                 if !sockets_only {
                     warn(
                         env.sel,
-                        &format!("lsof: WARNING -- unsupported fd type {n}"),
+                        &format!(
+                            "{}: WARNING -- unsupported fd type {n}",
+                            lsof_core::program::program()
+                        ),
                     );
                 }
             }
@@ -351,7 +369,10 @@ impl Backend for FreeBsdBackend {
         match sys::getfsstat_all() {
             Ok(b) => mounts::resolve(&kinfo::statfs_list(&b), req, fs),
             Err(_) => {
-                fs.tell("lsof: no mount information");
+                fs.tell(&format!(
+                    "{}: no mount information",
+                    lsof_core::program::program()
+                ));
                 lsof_core::MountTable::default()
             }
         }

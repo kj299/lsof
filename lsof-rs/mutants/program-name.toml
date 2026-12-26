@@ -1,0 +1,72 @@
+# Mutants for the program's name (2026-12-26): DIVERGENCES 188 (messages open
+# with what follows the last `/` of argv[0], escaped). One per rule. The kill
+# table is this file, run:
+#
+#   cd lsof-rs && python3 ../porting-kit/harnesses/port-mutation/mutate_port.py --first-kill mutants/program-name.toml
+
+[run]
+dir = ".."
+build = [["cargo", "build", "-p", "lsof-cli"]]
+
+[[run.gate]]
+name = "unit"
+cmd = ["cargo", "test", "-p", "lsof-core", "--lib", "program"]
+timeout = 1200
+
+[[run.gate]]
+name = "program-name"
+cmd = ["cargo", "test", "-p", "lsof-cli", "--test", "program_name"]
+timeout = 1200
+
+[[run.gate]]
+name = "cli-unit"
+cmd = ["cargo", "test", "-p", "lsof-cli", "--bins", "a_v_line"]
+timeout = 1200
+
+[[mutant]]
+name = "name-never-registered"
+rule = "main() registers argv[0]"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/main.rs"
+old = "        lsof_core::program::set(&argv0);"
+new = "        let _ = argv0;"
+
+[[mutant]]
+name = "name-is-the-whole-path"
+rule = "the name is what follows the last slash"
+[[mutant.edit]]
+file = "crates/lsof-core/src/program.rs"
+old = "argv0.rsplit(|&b| b == b'/').next().unwrap_or(argv0)"
+new = "argv0"
+
+[[mutant]]
+name = "name-ends-in-a-slash-keeps-the-directory"
+rule = "a name that ends in / is empty, as strrchr() leaves it"
+[[mutant.edit]]
+file = "crates/lsof-core/src/program.rs"
+old = ".rsplit(|&b| b == b'/').next()"
+new = ".rsplit(|&b| b == b'/').find(|n| !n.is_empty())"
+
+[[mutant]]
+name = "name-is-not-escaped"
+rule = "a hostile name reaches no terminal raw"
+[[mutant.edit]]
+file = "crates/lsof-core/src/program.rs"
+old = "    Escaper::for_host().bytes(name).into_owned()"
+new = "    String::from_utf8_lossy(name).into_owned()"
+
+[[mutant]]
+name = "hint-says-lsof"
+rule = "the usage hint names the program"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/main.rs"
+old = '''say!("Try '{} -h' for usage.", program());'''
+new = '''say!("Try 'lsof -h' for usage.");'''
+
+[[mutant]]
+name = "unlocated-words-sought-with-the-name"
+rule = "a -V line is split after the program's name, whatever the name holds"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/main.rs"
+old = "    Some(name.len() + words)"
+new = "    Some(\"lsof\".len() + words)"

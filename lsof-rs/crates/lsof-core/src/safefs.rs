@@ -648,7 +648,8 @@ impl<'a> SafeFs<'a> {
     pub fn avoiding(&self, call: &str, path: &[u8]) {
         if self.warn {
             (self.say)(&format!(
-                "lsof: avoiding {call}({}): -b was specified.",
+                "{}: avoiding {call}({}): -b was specified.",
+                crate::program::program(),
                 Escaper::for_host().bytes(path)
             ));
         }

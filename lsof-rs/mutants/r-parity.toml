@@ -556,8 +556,8 @@ name = "misses-one-call"
 rule = "a -V line quoting an argument is a printf() and safestrprt()'s calls (36, the review)"
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
-old = '''    match words.and_then(|n| line.split_at_checked(n)) {'''
-new = '''    match words.and(None::<(&str, &str)>) {'''
+old = '''    match quoted_from(line, program()).and_then(|n| line.split_at_checked(n)) {'''
+new = '''    match quoted_from(line, program()).and(None::<(&str, &str)>) {'''
 
 [[mutant]]
 name = "plus-m-one-call"

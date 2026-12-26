@@ -293,7 +293,8 @@ pub fn enumerate(
         let inaccessible = proc_cache.values().filter(|v| v.is_none()).count();
         if inaccessible > 0 {
             eprintln!(
-                "lsof: {inaccessible} process(es) not accessible (try running as Administrator)"
+                "{}: {inaccessible} process(es) not accessible (try running as Administrator)",
+                lsof_core::program::program()
             );
         }
     }

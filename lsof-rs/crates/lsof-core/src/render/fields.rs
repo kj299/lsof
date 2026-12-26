@@ -279,7 +279,7 @@ pub fn field_is_default(c: char) -> bool {
 /// What `-F ?` writes, which the C writes to stderr (`usage.c`): a heading,
 /// then one line per listed letter.
 pub fn field_help() -> String {
-    let mut out = String::from("lsof:\tID    field description\n");
+    let mut out = format!("{}:\tID    field description\n", crate::program::program());
     for f in FIELD_TABLE.iter().filter(|f| f.listed) {
         out.push_str(&format!("\t {}    {}\n", f.id, f.what));
     }

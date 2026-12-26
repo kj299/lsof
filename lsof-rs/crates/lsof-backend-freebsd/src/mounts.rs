@@ -51,7 +51,11 @@ pub fn resolve(list: &[StatFs], req: &MountRequest, fs: &SafeFs) -> MountTable {
                 Ok(d) => d,
                 Err(e) => {
                     if fs.warns() {
-                        fs.tell(&format!("lsof: {}", e.message(&esc.bytes(&m.mnton))));
+                        fs.tell(&format!(
+                            "{}: {}",
+                            lsof_core::program::program(),
+                            e.message(&esc.bytes(&m.mnton))
+                        ));
                         fs.tell(INCOMPLETE);
                     }
                     continue;
@@ -73,7 +77,8 @@ pub fn resolve(list: &[StatFs], req: &MountRequest, fs: &SafeFs) -> MountTable {
                     let dev = i64::from(m.fsid0 as i32) as u64;
                     if fs.warns() {
                         fs.tell(&format!(
-                            "lsof: WARNING: can't stat() {} file system {}",
+                            "{}: WARNING: can't stat() {} file system {}",
+                            lsof_core::program::program(),
                             esc.bytes(&m.fstypename),
                             esc.bytes(&m.mnton)
                         ));
@@ -134,7 +139,11 @@ fn source(
         }
         Err(e) => {
             if fs.warns() {
-                fs.tell(&format!("lsof: {}", e.message(&esc.bytes(raw))));
+                fs.tell(&format!(
+                    "{}: {}",
+                    lsof_core::program::program(),
+                    e.message(&esc.bytes(raw))
+                ));
             }
             (None, false)
         }

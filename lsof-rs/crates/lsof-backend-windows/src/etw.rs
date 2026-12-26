@@ -698,7 +698,7 @@ pub fn capture(duration: Duration) -> Option<Summary> {
     if rc != 0 {
         trace(&format!("etw: StartTraceW failed (status {rc})"));
         eprintln!(
-            "lsof: --etw could not start an ETW session (status {rc}); a session needs Administrator or Performance Log Users membership"
+            "{}: --etw could not start an ETW session (status {rc}); a session needs Administrator or Performance Log Users membership", lsof_core::program::program()
         );
         return None;
     }

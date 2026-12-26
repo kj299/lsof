@@ -23,6 +23,7 @@ pub mod mock;
 pub mod model;
 pub mod netnames;
 pub mod posix_regex;
+pub mod program;
 pub mod readlink;
 pub mod render;
 pub mod safefs;

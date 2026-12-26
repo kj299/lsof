@@ -283,7 +283,8 @@ pub fn unix_ends(
         Ok(fd) => fd,
         Err(e) => {
             say(&format!(
-                "lsof: netlink socket error: {}",
+                "{}: netlink socket error: {}",
+                lsof_core::program::program(),
                 lsof_core::errno_text(&std::io::Error::from_raw_os_error(e.raw_os_error()))
             ));
             return None;
@@ -296,7 +297,8 @@ pub fn unix_ends(
     let deadline = std::time::Instant::now() + DUMP_DEADLINE;
     if let Err(e) = sendto(&fd, &request(seq), SendFlags::empty(), &kernel) {
         say(&format!(
-            "lsof: netlink peer request error: {}",
+            "{}: netlink peer request error: {}",
+            lsof_core::program::program(),
             lsof_core::errno_text(&std::io::Error::from_raw_os_error(e.raw_os_error()))
         ));
         return Some(ends.into_map());
@@ -337,7 +339,10 @@ pub fn unix_ends(
             Step::More => {}
             Step::Done => break,
             Step::Error => {
-                say("lsof: netlink UNIX socket msg peer info error");
+                say(&format!(
+                    "{}: netlink UNIX socket msg peer info error",
+                    lsof_core::program::program()
+                ));
                 break;
             }
         }

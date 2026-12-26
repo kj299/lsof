@@ -717,7 +717,11 @@ impl Helper {
             launch,
             Box::new(|e| {
                 // The C's `Error()`: stdout flushed, then 1.
-                lsof_core::safefs::to_stderr(&format!("lsof: {}", cannot_start(e)));
+                lsof_core::safefs::to_stderr(&format!(
+                    "{}: {}",
+                    lsof_core::program::program(),
+                    cannot_start(e)
+                ));
                 lsof_core::safefs::exit(1);
             }),
             greeting,
@@ -928,9 +932,10 @@ impl FsCalls for Helper {
         }
         state.untold = false;
         Some(format!(
-            "lsof: WARNING: {} killed helpers still wait on file systems that do not \
+            "{}: WARNING: {} killed helpers still wait on file systems that do not \
              answer; no call is made while they do.\n      \
              Output information may be incomplete.",
+            lsof_core::program::program(),
             self.cap
         ))
     }

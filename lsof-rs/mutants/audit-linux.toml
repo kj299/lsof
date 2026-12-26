@@ -640,7 +640,7 @@ name = "an-empty-exclusion-is-not-reported"
 rule = "`-V` says `command not located: ` of `-c ^`, and the run exits 1 (168)"
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
-old = '''            miss.push("lsof: command not located: ".to_string());'''
+old = '''            miss.push(format!("{}: command not located: ", program()));'''
 new = '''            let _ = &mut miss;'''
 
 [[mutant]]
@@ -657,25 +657,27 @@ rule = "the empty exclusion is reported before the names entered before it (168)
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
 old = '''        for _ in sel.empty_command_excludes.iter().filter(|&&at| at == i) {
-            miss.push("lsof: command not located: ".to_string());
+            miss.push(format!("{}: command not located: ", program()));
         }
         let Some(at) = i.checked_sub(1) else { continue };
         if let (Some(c), Some(false)) = (sel.commands.get(at), located.commands.get(at)) {
             miss.push(format!(
-                "lsof: command not located: {}",
+                "{}: command not located: {}",
+                program(),
                 esc.bytes(c.as_encoded_bytes())
             ));
         }'''
 new = '''        if let Some(at) = i.checked_sub(1) {
             if let (Some(c), Some(false)) = (sel.commands.get(at), located.commands.get(at)) {
                 miss.push(format!(
-                    "lsof: command not located: {}",
+                    "{}: command not located: {}",
+                    program(),
                     esc.bytes(c.as_encoded_bytes())
                 ));
             }
         }
         for _ in sel.empty_command_excludes.iter().filter(|&&at| at == i) {
-            miss.push("lsof: command not located: ".to_string());
+            miss.push(format!("{}: command not located: ", program()));
         }'''
 
 # ---------------------------------------------- the reviews of 2026-11-21

@@ -11,6 +11,13 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — messages open with the name lsof was started by (2026-12-26)
+- **`lsof: ` is now the last part of `argv[0]`** (Linux, FreeBSD), as in the
+  C: run through a symlink named `lsof-c`, every error, warning, `-V` line,
+  the `-F ?` heading and the usage hint say `lsof-c` (DIVERGENCES 188). A
+  name with control bytes, or bytes that are no character, is escaped where
+  the C prints it raw. Windows keeps `lsof: `.
+
 ### Changed — what is escaped follows the locale, as in the C (2026-12-26)
 Measured beside the C under eleven locales (DIVERGENCES 187, 93):
 - **`LC_ALL`, `LC_CTYPE` and `LANG` are read** (Linux, FreeBSD). Under

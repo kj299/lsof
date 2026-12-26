@@ -106,6 +106,13 @@ and
 lines.
 A name holding an escape sequence cannot drive the terminal of whoever
 reads the message.
+.IP
+The name each message opens with is the one lsof was started by, the last
+part of
+.BR argv[0] ,
+as in the C, which prints it raw; it is escaped too.
+On Windows it is always
+.BR lsof .
 .TP
 .B A zone file that is no regular file
 When the zone file
