@@ -1421,6 +1421,11 @@ mod tests {
         };
         // `İ` is `[İi]`: `towlower(İ)` is `i`, and `I` is no case of it.
         assert!(m("^İ$", true, "i") && m("^İ$", true, "İ") && !m("^İ$", true, "I"));
+        // Each list is read against all of `FB_CASE`, which miri, interpreting
+        // every step, takes most of a minute for: it is given the first.
+        if cfg!(miri) {
+            return;
+        }
         assert!(m("^i$", true, "İ") && m("^i$", true, "ı") && m("^I$", true, "İ"));
         assert!(m("abcdefghijklmnopqrs", true, "abcdefghijklmnopqrs"));
         assert!(m("İ", true, "abcdefghijklmnopqrs"));

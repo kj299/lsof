@@ -617,13 +617,13 @@ jobs:
         with:
           toolchain: nightly-2026-08-31
           components: miri
-      - name: miri over lsof-core + lsof-cli
+      - name: miri over lsof-cli and the small crates
         # Isolation is miri's determinism sandbox, not its UB detection; the
         # first observe-first run tripped it on a legitimate temp-dir test after
         # 14 tests had passed. Disabling it keeps every soundness check.
         env:
           MIRIFLAGS: -Zmiri-disable-isolation
-        run: cargo +nightly-2026-08-31 miri test -p lsof-core -p lsof-cli -p lsof-sigpipe -p lsof-getpw -p lsof-ctype
+        run: cargo +nightly-2026-08-31 miri test -p lsof-cli -p lsof-sigpipe -p lsof-getpw -p lsof-ctype
       - name: miri over the FreeBSD backend's parsers and row rules
         # Its own step, so a failure names the crate. On Linux only the pure
         # modules of lsof-backend-freebsd build (kinfo, rows, names, mounts,
@@ -633,6 +633,27 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-disable-isolation
         run: cargo +nightly-2026-08-31 miri test -p lsof-backend-freebsd
+
+  miri-core:
+    # control-coverage: exempt harnesses/sanitizers/run_sanitizers.sh -- runs miri directly, with a PINNED nightly the harness cannot express
+    # lsof-core, a HARD GATE like the job above and once part of it (its
+    # comments hold here: the pin, the flags, the exemption). Its own job
+    # since 2026-12-26: lsof-cli alone took 22 min there, and lsof-core takes
+    # about 20 more, half of it FreeBSD's case lists (the regex tests under
+    # `i`), which together came to within minutes of that job's 45.
+    name: miri (UB in lsof-core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-08-31
+          components: miri
+      - name: miri over lsof-core
+        env:
+          MIRIFLAGS: -Zmiri-disable-isolation
+        run: cargo +nightly-2026-08-31 miri test -p lsof-core
 
   miri-linux:
     name: miri (Linux backend — observe-first)
