@@ -76,12 +76,16 @@ fuzz_target!(|data: &[u8]| {
             "device is not decimal: {:?}",
             m.device
         );
-        // The raw bytes are kept exactly when the display form could not
-        // hold them, and they decode to it — so a stat of `raw_path` is a stat
-        // of the file the display names.
+        // The raw bytes are kept exactly when the path's text is not them:
+        // it carries a byte that is no character (or a character that
+        // carries one), and gives back the very bytes, so a stat of
+        // `raw_path` is a stat of the file the display names.
         if let Some(raw) = &m.raw_path {
-            assert!(std::str::from_utf8(raw).is_err(), "raw kept for UTF-8: {raw:?}");
-            assert_eq!(String::from_utf8_lossy(raw), m.path.as_str());
+            assert_ne!(raw.as_slice(), m.path.as_bytes(), "raw kept for plain text");
+            assert_eq!(*lsof_core::carried::bytes(&m.path), raw[..]);
+        } else {
+            let plain = lsof_core::carried::bytes(&m.path);
+            assert_eq!(*plain, *m.path.as_bytes(), "a carried path without its bytes");
         }
         // One row per file: (device, inode) is the identity, and it is unique
         // across the result however many segments the input mapped.
