@@ -1011,7 +1011,7 @@ impl Parser {
                 let gap = u32::from(c).saturating_sub(u32::from(last.1));
                 if gap <= RUN_GAP {
                     let between = (u32::from(last.1).saturating_add(1)..u32::from(c))
-                        .all(|x| char::from_u32(x).is_some_and(&chin));
+                        .all(|x| char::from_u32(x).is_some_and(chin));
                     *work = work.saturating_add(u64::from(gap));
                     if between {
                         last.1 = c;
