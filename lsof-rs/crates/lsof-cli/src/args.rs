@@ -3121,17 +3121,10 @@ fn enter_command(sel: &mut Selection, value: &std::ffi::OsStr) -> Result<(), Str
     // A name longer than the kernel keeps can never match, and the C says so
     // rather than accepting it (`lsof_select_process()`), quoting the name
     // with `safestrprt(…, 2)`: a space is `\x20` there, as in COMMAND
-    // (`lib/lsof.c:178-182`, measured), and a byte that is no character
-    // `\xNN`.
+    // (`lib/lsof.c:178-182`, measured).
     if let Some(max) = MAX_COMMAND_WIDTH {
         if name.len() > max {
-            let mut quoted = String::new();
-            for chunk in name.utf8_chunks() {
-                quoted.push_str(&Escaper::for_host().text_spaced(chunk.valid()));
-                for b in chunk.invalid() {
-                    quoted.push_str(&format!("\\x{b:02x}"));
-                }
-            }
+            let quoted = Escaper::for_host().bytes_spaced(name);
             return Err(format!(
                 "\"-c {quoted}\" length ({}) > what system provides ({max})",
                 name.len()

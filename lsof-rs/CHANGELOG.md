@@ -11,6 +11,22 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — what is escaped follows the locale, as in the C (2026-12-26)
+Measured beside the C under eleven locales (DIVERGENCES 187, 93):
+- **`LC_ALL`, `LC_CTYPE` and `LANG` are read** (Linux, FreeBSD). Under
+  `LC_ALL=C`, or with none of them set, `é` in a name is `\xc3\xa9`, as the
+  C prints it; lsof-rs had printed it raw everywhere. Under a UTF-8 locale a
+  code point the C library knows no character for is escaped; under a
+  charset such as ISO-8859-1 its own bytes are written as they are, in
+  COMMAND too. JSON does not depend on the locale, and `-c /regex/` still
+  reads UTF-8.
+- **A NAME that is not UTF-8 prints its bytes**, `\xff`, where it had
+  printed U+FFFD, a name no file has; so do messages and `-F M`. JSON keeps
+  U+FFFD, as it must be UTF-8.
+- New workspace crate `lsof-ctype`, the one place that asks the C library
+  (six audited `unsafe` blocks; no third-party crate added). `lsof-core`,
+  `lsof-cli` and the Linux backend stay `#![forbid(unsafe_code)]`.
+
 ### Fixed — FreeBSD, from a review of the first-run work (2026-12-25)
 Both measured beside the C on FreeBSD 14.5 amd64, before and after the fix:
 - **A bare `-i` with `-s TCP:<state>` is located by the rows it lists**

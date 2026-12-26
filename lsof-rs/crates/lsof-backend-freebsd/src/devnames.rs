@@ -110,7 +110,7 @@ impl DevTable {
     #[cfg(test)]
     pub fn name(&self, rdev: u64, inode: Option<u64>) -> Option<String> {
         self.find(rdev, inode)
-            .map(|d| String::from_utf8_lossy(&d.name).into_owned())
+            .map(|d| lsof_core::carried::carry(&d.name).into_owned())
     }
 
     /// `find_ch_ino()`: the inode of the first entry with device `rdev` the
@@ -301,7 +301,7 @@ impl DevCache {
     /// entry with that inode too, without it the first the search meets.
     pub fn name(&self, rdev: u64, inode: Option<u64>) -> Option<String> {
         self.lookup(rdev, inode, true, |d| {
-            String::from_utf8_lossy(&d.name).into_owned()
+            lsof_core::carried::carry(&d.name).into_owned()
         })
     }
 

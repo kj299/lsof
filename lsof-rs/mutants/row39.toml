@@ -358,16 +358,16 @@ rule = "the row's cells before USER are written before USER is asked"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/table.rs"
 old = '''                out.write_to(w)?;
-                let mut cell = user();'''
-new = '''                let mut cell = user();'''
+                let cell = user();'''
+new = '''                let cell = user();'''
 
 [[mutant]]
 name = "table-user-not-cut-to-its-width"
 rule = "USER as printed is cut to the width the sizing pass found (%*.*s)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/table.rs"
-old = '''                cell.truncate(cut);'''
-new = '''                let _ = cut;'''
+old = '''                let cell = cell.get(..width).unwrap_or(&cell);'''
+new = '''                let cell = &*cell;'''
 
 [[mutant]]
 name = "fields-login-asked-before-the-fields-before-it-are-written"

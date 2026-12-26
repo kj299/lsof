@@ -325,13 +325,13 @@ const FD_MODE: Col = Col {
 /// the C's `printf(" %*s")` pads, to the width measured in bytes (a login
 /// name `jöhn` fills a five-wide USER column, DIVERGENCES 71, measured), or
 /// left-aligned.
-fn padded(out: &mut Vec<u8>, cell: &str, width: usize, right: bool) {
+fn padded(out: &mut Vec<u8>, cell: &[u8], width: usize, right: bool) {
     let pad = width.saturating_sub(cell.len());
     if right {
         out.resize(out.len() + pad, b' ');
-        out.extend_from_slice(cell.as_bytes());
+        out.extend_from_slice(cell);
     } else {
-        out.extend_from_slice(cell.as_bytes());
+        out.extend_from_slice(cell);
         out.resize(out.len() + pad, b' ');
     }
 }
@@ -354,7 +354,7 @@ fn emit_header(w: &mut dyn Write, widths: &[usize], cols: &[Col]) -> io::Result<
         if i == cols.len() - 1 {
             call.extend_from_slice(col.title.as_bytes());
         } else {
-            padded(&mut call, col.title, widths[i], col.right);
+            padded(&mut call, col.title.as_bytes(), widths[i], col.right);
         }
     }
     call.push(b'\n');
@@ -408,14 +408,11 @@ fn emit_row(
                 // (DIVERGENCES 39). `" %*.*s"`: padded to the width the
                 // sizing pass found, and cut to it.
                 out.write_to(w)?;
-                let mut cell = user();
-                let mut cut = width.min(cell.len());
-                while !cell.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                cell.truncate(cut);
+                let cell = user();
+                let cell = crate::carried::bytes(&cell);
+                let cell = cell.get(..width).unwrap_or(&cell);
                 call.push(b' ');
-                padded(&mut call, &cell, width, cols[i].right);
+                padded(&mut call, cell, width, cols[i].right);
             }
             Cell::Command(b) => {
                 let used = esc.command_bytes_truncated_calls(b, width, &mut out);
@@ -432,7 +429,7 @@ fn emit_row(
             }
             Cell::SizeOff => {
                 out.putc(b' ');
-                padded(&mut call, cell, width, true);
+                padded(&mut call, cell.as_bytes(), width, true);
             }
             Cell::Name(f) => {
                 out.putc(b' ');
@@ -444,7 +441,7 @@ fn emit_row(
                 if !cols[i].glued {
                     call.push(b' ');
                 }
-                padded(&mut call, cell, width, cols[i].right);
+                padded(&mut call, cell.as_bytes(), width, cols[i].right);
             }
         }
     }
@@ -593,7 +590,7 @@ pub fn render_naming(
 
     // Pass one over the COMMAND column: the width every cell is then cut to.
     let cmd_cut = procs.iter().fold("COMMAND".len(), |w, p| {
-        let len = esc.command_bytes(p.command_bytes()).len();
+        let len = esc.command_width(p.command_bytes());
         w.max(command_width.map_or(len, |n| len.min(n)))
     });
     // TASKCMD gets its OWN width by the same algorithm — `print.c` seeds
@@ -606,7 +603,7 @@ pub fn render_naming(
         .iter()
         .fold("TASKCMD".len(), |w, p| match p.task_command_bytes() {
             Some(c) => {
-                let len = esc.command_bytes(c).len();
+                let len = esc.command_width(c);
                 w.max(command_width.map_or(len, |n| len.min(n)))
             }
             None => w,
@@ -786,7 +783,7 @@ pub fn render_naming(
         any = true;
         let user = user_cell(p, login(p).as_deref());
         for (i, cell) in row_for(p, f, user).iter().enumerate() {
-            widths[i] = widths[i].max(cell.len());
+            widths[i] = widths[i].max(crate::carried::bytes(cell).len());
         }
     }
     // Nothing matched: emit nothing at all (no bare header), like lsof.

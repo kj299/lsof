@@ -41,6 +41,17 @@ fuzz_target!(|data: &[u8]| {
         Some((w, rest)) => (usize::from(*w), String::from_utf8_lossy(rest)),
         None => return,
     };
+    // A name's bytes are carried in text and come back exactly, whatever they
+    // are, and are printed the same from either (DIVERGENCES 187).
+    let raw = &data[1..];
+    let name = lsof_core::carried::carry(raw);
+    assert_eq!(&*lsof_core::carried::bytes(&name), raw, "carried as {name:?}");
+    for esc in [Escaper::UNIX, Escaper::WINDOWS] {
+        let shown = esc.bytes(raw);
+        assert!(!holds_control(&shown), "bytes leaked a control: {shown:?}");
+        let cut = esc.command_bytes_truncated(raw, width);
+        assert!(cut.is_ascii() && cut.len() <= width, "{cut:?} over {width}");
+    }
     for esc in [Escaper::UNIX, Escaper::WINDOWS] {
         let t = esc.text(&text);
         assert!(!holds_control(&t), "text leaked a control: {t:?}");

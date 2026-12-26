@@ -15,6 +15,7 @@ members = [
     "crates/lsof-backend-freebsd",
     "crates/lsof-sigpipe",
     "crates/lsof-getpw",
+    "crates/lsof-ctype",
 ]
 # The fuzz crate is its own workspace (nightly + libfuzzer-sys); keep it out of
 # the main build.

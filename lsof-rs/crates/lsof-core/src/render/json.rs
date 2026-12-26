@@ -256,7 +256,7 @@ fn file_members(m: &mut Members<'_>, f: &OpenFile, o: &JsonOpts<'_>) {
     // and none for `NOFD`, whose NAME is all addition.
     if o.want('n') {
         if let Some(n) = f.base_name() {
-            m.str("name", n);
+            m.str("name", &crate::model::name_text(n));
         }
     }
     if o.want('T') {

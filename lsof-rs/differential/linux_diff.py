@@ -241,9 +241,9 @@ and the table's whole layout went unchecked (DIVERGENCES 35).
 Both binaries run with LC_ALL=C.UTF-8. The C calls setlocale(LC_CTYPE, "") and
 its safestrprt() passes a printable multibyte character through only in a
 UTF-8 locale (in POSIX every byte >= 0x80 is printed as a hex escape); lsof-rs
-is locale-independent and matches the UTF-8 behavior. The runner's default
-locale is not part of the contract, so it is pinned here, and its absence is
-infra.
+asks the same C library the same questions (DIVERGENCES 187). The runner's
+default locale is not part of the contract, so it is pinned here, and its
+absence is infra; a case about another locale sets its own `LC_ALL` (`env`).
 
 Most cases pass `-a`. lsof ORs its list options unless `-a` ANDs them
 (Lsof.8: "list options that are specifically stated are ORed"), so a case
@@ -934,8 +934,7 @@ def non_utf8_holder(work: str) -> Fixture:
     itself (`/proc/<pid>/status`), every unix socket on the host
     (`/proc/net/unix`), and every `mem` row of this process (`maps`). The C
     lists all of them. All three need no privilege, which is why they matter.
-    The cases compare what does not depend on how the byte is DISPLAYED --
-    the C prints `\\xff`, lsof-rs U+FFFD, a ledgered difference.
+    Both print the byte `\\xff` (lsof-rs since 2026-12-26; it was U+FFFD).
 
     `sock-link` is an ASCII symlink to the socket file: the C finds the socket
     through it by the socket file's identity, which a `stat` of the decoded

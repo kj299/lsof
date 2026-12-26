@@ -18,18 +18,29 @@
 //! | `U+007F` (DEL) | `\x7f` | hex |
 //! | space | `\x20` | COMMAND ([`Escaper::command`]) and [`Escaper::text_spaced`] |
 //! | `\` | `\\` | Unix style only — see below |
-//! | C1 controls `U+0080..=U+009F`, `U+2028`, `U+2029` | `\xc2\x9b` … | each UTF-8 byte in hex |
-//! | any other non-ASCII | raw in NAME/`-F`; `\xNN` per byte in COMMAND | see below |
+//! | a character past ASCII the locale prints | raw in NAME/`-F` | `iswprint()`, or `isprint()` of its one byte |
+//! | any other byte past ASCII | `\xNN` | see below |
 //!
 //! Two printers because the C has two. The COMMAND column goes through
 //! `safestrprtn(…, flags = 2)`: a space counts as unprintable (so
 //! `awk '{print $1}'` still gets the whole command) and there is no
-//! wide-character path, so the column is always pure ASCII and its width is its
-//! byte count. NAME, USER and every `-F` value go through `safestrprt(…, 0)`:
-//! spaces are text, and in a UTF-8 locale a printable multibyte character is
-//! passed through — only what `iswprint()` rejects is escaped, byte by byte.
-//! glibc's `iswprint()` rejects the C1 controls and the two Unicode line
-//! separators, so that is the set escaped here, independent of any locale.
+//! wide-character path, so under a UTF-8 locale the column is pure ASCII. Only
+//! a charset of one byte a character (ISO-8859-1) has bytes past ASCII that
+//! `isprint()` passes there. NAME, USER and every `-F` value go through
+//! `safestrprt(…, 0)`: spaces are text, and a multibyte character the locale
+//! prints is passed through — what `iswprint()` rejects is escaped, byte by
+//! byte.
+//!
+//! Which bytes past ASCII make a character, and whether it prints, is the
+//! locale's to say, and this crate has none: the binary registers the C
+//! library's answers at its start ([`set_ctype`]; `lsof-ctype`, DIVERGENCES
+//! 187). Where nothing is registered (Windows, miri, every unit test), text
+//! is UTF-8 and only the C1 controls and the two line separators are
+//! escaped. Whatever is registered, a character holding an ASCII control
+//! byte is never printed raw.
+//!
+//! What these methods return may hold bytes that are not UTF-8, carried in
+//! the text ([`crate::carried`]).
 //!
 //! The backslash is escaped so the output is unambiguous: a name that literally
 //! contains the two characters `\` `n` must not read like one that contained a
@@ -44,6 +55,57 @@
 //! common case — because the borrowing functions return [`Cow::Borrowed`].
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
+
+/// What the locale says of a byte past ASCII, as the C asks it.
+pub trait Ctype: Send + Sync {
+    /// The step `safestrprt()` takes at the start of `text`, which opens
+    /// with a byte past ASCII: its bytes, and whether they print as they
+    /// are (`mblen()` and `iswprint()`, else one byte and `isprint()`).
+    fn step(&self, text: &[u8]) -> (usize, bool);
+    /// `isprint(b)`, all `safestrprtn()` asks.
+    fn byte_prints(&self, b: u8) -> bool;
+}
+
+static CTYPE: OnceLock<Box<dyn Ctype>> = OnceLock::new();
+
+/// Register what answers for the locale, once, before anything is printed:
+/// the C's `setlocale(LC_CTYPE, "")` (`src/main.c:190`). The first
+/// registration stands.
+pub fn set_ctype(ctype: Box<dyn Ctype>) {
+    let _ = CTYPE.set(ctype);
+}
+
+/// What answers: what was registered, else [`Utf8`].
+fn ctype() -> &'static dyn Ctype {
+    CTYPE.get().map_or(&Utf8, |c| &**c)
+}
+
+/// The rule where no C library is asked: UTF-8, every character printed but
+/// [`is_unprintable_unicode`]'s.
+struct Utf8;
+
+impl Ctype for Utf8 {
+    fn step(&self, text: &[u8]) -> (usize, bool) {
+        let len = match text.first() {
+            Some(0xc2..=0xdf) => 2,
+            Some(0xe0..=0xef) => 3,
+            Some(0xf0..=0xf4) => 4,
+            _ => 1,
+        };
+        let c = text
+            .get(..len)
+            .and_then(|b| std::str::from_utf8(b).ok())
+            .and_then(|s| s.chars().next());
+        match c {
+            Some(c) => (len, !is_unprintable_unicode(c)),
+            None => (1, false),
+        }
+    }
+    fn byte_prints(&self, _: u8) -> bool {
+        false
+    }
+}
 
 /// The one platform-dependent rule (whether `\` is escaped) plus the methods
 /// that apply the table above.
@@ -69,43 +131,52 @@ impl Escaper {
         }
     }
 
-    /// NAME, USER and `-F` values: `safestrprt(s, fs, 0)`. Spaces and printable
-    /// Unicode pass through.
+    /// NAME, USER and `-F` values: `safestrprt(s, fs, 0)`. Spaces and
+    /// characters the locale prints pass through. `s` is text, not carried
+    /// bytes ([`crate::carried`]).
     pub fn text<'a>(&self, s: &'a str) -> Cow<'a, str> {
-        escape(s, Mode::Text, self.backslash)
+        self.bytes(s.as_bytes())
     }
 
     /// `safestrprt(s, fs, 2)`: [`Escaper::text`] with a space escaped too,
-    /// `\x20`, and printable Unicode still passed through. The C quotes the
-    /// `-c` name it refuses as too long this way (`lib/lsof.c:178-182`);
-    /// measured, `-c 'é a\\<DEL><U+009B>b…'` prints `é\x20a\\\x7f\xc2\x9bb…`.
+    /// `\x20`. The C quotes the `-c` name it refuses as too long this way
+    /// (`lib/lsof.c:178-182`); measured, `-c 'é a\\<DEL><U+009B>b…'` prints
+    /// `é\x20a\\\x7f\xc2\x9bb…`.
     pub fn text_spaced<'a>(&self, s: &'a str) -> Cow<'a, str> {
-        escape(s, Mode::TextSpaced, self.backslash)
+        self.bytes_spaced(s.as_bytes())
+    }
+
+    /// [`Escaper::text_spaced`] for bytes that need not be UTF-8.
+    pub fn bytes_spaced<'a>(&self, b: &'a [u8]) -> Cow<'a, str> {
+        self.printed(b, Mode::TextSpaced)
     }
 
     /// [`Escaper::text`] for a name that need not be UTF-8 — a file name, a
-    /// link's target — as `safestrprt()` prints one in a UTF-8 locale: where
-    /// `mblen()` finds no character, the byte is printed as `\xNN`, and the
-    /// rest as text. `nu/\xfe`, measured.
+    /// link's target — as `safestrprt()` prints one: where `mblen()` finds
+    /// no character of two bytes or more, the byte is `isprint()`'s to pass,
+    /// else `\xNN`. `nu/\xfe`, measured under UTF-8.
     pub fn bytes<'a>(&self, b: &'a [u8]) -> Cow<'a, str> {
-        if let Ok(s) = std::str::from_utf8(b) {
-            return self.text(s);
-        }
-        let mut out = String::with_capacity(b.len() + 8);
-        for chunk in b.utf8_chunks() {
-            out.push_str(&self.text(chunk.valid()));
-            for &byte in chunk.invalid() {
-                push_hex(&mut out, byte);
-            }
-        }
-        Cow::Owned(out)
+        self.printed(b, Mode::Text)
     }
 
     /// The COMMAND column: `safestrprtn(s, width, fs, 2)` without the width.
-    /// Whitespace-free and pure ASCII, so the column splits and measures as
-    /// bytes.
     pub fn command<'a>(&self, s: &'a str) -> Cow<'a, str> {
-        escape(s, Mode::Command, self.backslash)
+        self.command_bytes(s.as_bytes())
+    }
+
+    /// [`Escaper::command`] for a command that need not be UTF-8.
+    pub fn command_bytes<'a>(&self, b: &'a [u8]) -> Cow<'a, str> {
+        self.printed(b, Mode::Command)
+    }
+
+    /// How many bytes [`Escaper::command_bytes`] prints.
+    pub fn command_width(&self, b: &[u8]) -> usize {
+        let mut width = 0usize;
+        walk(b, ctype(), Mode::Command, self.backslash, |unit| {
+            width += unit.width();
+            true
+        });
+        width
     }
 
     /// [`Escaper::command`] cut to at most `width` printed bytes — lsof's
@@ -119,92 +190,60 @@ impl Escaper {
         self.command_bytes_truncated(s.as_bytes(), width)
     }
 
+    /// [`Escaper::command_truncated`] for a command that need not be UTF-8.
+    pub fn command_bytes_truncated(&self, b: &[u8], width: usize) -> String {
+        let mut out = Vec::with_capacity(width.min(b.len().saturating_mul(4)));
+        self.command_cut(b, width, |unit| unit.push(&mut out));
+        crate::carried::carry(&out).into_owned()
+    }
+
     /// `safestrprtn(b, width, fs, 2)`'s walk (`lib/misc.c:1486-1499`), which
     /// COMMAND and TASKCMD are printed by (`src/print.c:831, 871`): a byte
     /// at a time, each either one printed byte or one escape, and the walk
     /// ends at the first that does not fit in what is left of `width`
     /// (`if ((i + cl) > len) break;`), never skipping it for a later,
-    /// shorter one. It has no multibyte path, so every byte that is not
-    /// ASCII is an escape of its own, `\xNN`, four wide, whether or not it
-    /// is part of a character: `é` in a cell with four left is `\xc3`.
-    /// lsof-rs had taken a character for one unit, eight wide for `é`, and
-    /// printed none of it (a process named `日本語` had an empty COMMAND
-    /// cell).
+    /// shorter one. It has no multibyte path, so every byte past ASCII that
+    /// `isprint()` does not pass is an escape of its own, `\xNN`, four wide,
+    /// whether or not it is part of a character: `é` in a cell with four
+    /// left is `\xc3` under UTF-8. lsof-rs had taken a character for one
+    /// unit, eight wide for `é`, and printed none of it (a process named
+    /// `日本語` had an empty COMMAND cell).
     ///
-    /// `put` is handed each byte that fits, in order; the bytes' printed
+    /// `put` is handed each unit that fits, in order; the units' printed
     /// width is returned.
-    fn command_cut(&self, b: &[u8], width: usize, mut put: impl FnMut(u8)) -> usize {
+    fn command_cut(&self, b: &[u8], width: usize, mut put: impl FnMut(Unit<'_>)) -> usize {
         let mut used = 0usize;
-        for &byte in b {
-            let w = if byte.is_ascii() {
-                escaped_width(char::from(byte), Mode::Command, self.backslash)
-            } else {
-                4
-            };
+        walk(b, ctype(), Mode::Command, self.backslash, |unit| {
+            let w = unit.width();
             if used + w > width {
-                break;
+                return false;
             }
             used += w;
-            put(byte);
-        }
+            put(unit);
+            true
+        });
         used
     }
-}
 
-impl Escaper {
-    /// [`Escaper::command`] for a command that need not be UTF-8: each byte
-    /// that is no character is `\xNN`, as `safestrprtn()` prints it.
-    pub fn command_bytes<'a>(&self, b: &'a [u8]) -> Cow<'a, str> {
-        if let Ok(s) = std::str::from_utf8(b) {
-            return self.command(s);
-        }
-        let mut out = String::with_capacity(b.len() + 8);
-        for chunk in b.utf8_chunks() {
-            out.push_str(&self.command(chunk.valid()));
-            for &byte in chunk.invalid() {
-                push_hex(&mut out, byte);
-            }
-        }
-        Cow::Owned(out)
+    /// `b` printed whole in `mode`, borrowed where that is `b` itself, as it
+    /// is for almost every cell.
+    fn printed<'a>(&self, b: &'a [u8], mode: Mode) -> Cow<'a, str> {
+        printed_by(b, ctype(), mode, self.backslash)
     }
 
-    /// [`Escaper::command_truncated`] for a command that need not be UTF-8:
-    /// every byte that is not ASCII is a four-byte escape, cut whole or not
-    /// at all, whether or not it is part of a character
-    /// (`Escaper::command_cut`).
-    pub fn command_bytes_truncated(&self, b: &[u8], width: usize) -> String {
-        let mut out = String::with_capacity(width.min(b.len().saturating_mul(4)));
-        self.command_cut(b, width, |byte| {
-            if byte.is_ascii() {
-                push(&mut out, char::from(byte), Mode::Command, self.backslash);
-            } else {
-                push_hex(&mut out, byte);
-            }
-        });
-        out
-    }
-}
-
-impl Escaper {
     /// [`Escaper::text`] into `out` as `safestrprt()` prints it, a call at a
     /// time: a `putc()` for each byte of a character it prints, a `fputs()`
     /// for each escape.
     pub fn text_calls(&self, s: &str, out: &mut crate::render::Calls) {
-        for c in s.chars() {
-            unit_calls(c, Mode::Text, self.backslash, out);
-        }
+        self.bytes_calls(s.as_bytes(), out);
     }
 
     /// [`Escaper::bytes`] into `out`, a call at a time.
     pub fn bytes_calls(&self, b: &[u8], out: &mut crate::render::Calls) {
-        for chunk in b.utf8_chunks() {
-            self.text_calls(chunk.valid(), out);
-            for &byte in chunk.invalid() {
-                let mut e = String::with_capacity(4);
-                push_hex(&mut e, byte);
-                out.call(e);
-            }
-        }
+        walk(b, ctype(), Mode::Text, self.backslash, |unit| {
+            unit.call(out);
+            true
+        });
     }
 
     /// [`Escaper::command_bytes_truncated`] into `out`, a call at a time
@@ -216,15 +255,7 @@ impl Escaper {
         width: usize,
         out: &mut crate::render::Calls,
     ) -> usize {
-        self.command_cut(b, width, |byte| {
-            if byte.is_ascii() {
-                unit_calls(char::from(byte), Mode::Command, self.backslash, out);
-            } else {
-                let mut e = String::with_capacity(4);
-                push_hex(&mut e, byte);
-                out.call(e);
-            }
-        })
+        self.command_cut(b, width, |unit| unit.call(out))
     }
 
     /// [`Escaper::command`] of a string cut to `width`, a call at a time.
@@ -236,119 +267,163 @@ impl Escaper {
     ) -> usize {
         self.command_bytes_truncated_calls(s.as_bytes(), width, out)
     }
-}
 
-/// `c` printed as the C's printer prints it, into `out`: a `putc()` for
-/// each of its bytes where it passes, one `fputs()` for an ASCII escape,
-/// one for each byte's `\xNN` where a multibyte character is escaped.
-fn unit_calls(c: char, mode: Mode, backslash: bool, out: &mut crate::render::Calls) {
-    let mut buf = [0u8; 4];
-    let bytes = c.encode_utf8(&mut buf).as_bytes();
-    if escaped_width(c, mode, backslash) == 1 {
-        out.each_byte(bytes);
-        return;
-    }
-    if c.is_ascii() && c != ' ' && c != '\x7f' {
-        let mut e = String::with_capacity(2);
-        push(&mut e, c, mode, backslash);
-        out.call(e);
-        return;
-    }
-    for &b in bytes {
-        let mut e = String::with_capacity(4);
-        push_hex(&mut e, b);
-        out.call(e);
+    /// Whether `b`, bytes said to be in printed form already, hold nothing
+    /// this escaper would have kept from the terminal: no ASCII control, and
+    /// past ASCII only what the locale prints. (An escape's own backslash is
+    /// text here.)
+    pub(crate) fn is_printed(&self, b: &[u8]) -> bool {
+        let mut clean = true;
+        walk(b, ctype(), Mode::Text, false, |unit| {
+            clean = matches!(unit, Unit::Raw(_));
+            clean
+        });
+        clean
     }
 }
 
 /// Which of the C's two printers is being mirrored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
-    /// `safestrprt(…, 0)`: space is text, printable Unicode passes.
+    /// `safestrprt(…, 0)`: space is text, multibyte characters are read.
     Text,
-    /// `safestrprt(…, 2)`: space is unprintable, printable Unicode passes.
+    /// `safestrprt(…, 2)`: space is unprintable, the rest as [`Mode::Text`].
     TextSpaced,
-    /// `safestrprtn(…, 2)`: space is unprintable, only ASCII passes.
+    /// `safestrprtn(…, 2)`: space is unprintable, bytes alone are read.
     Command,
 }
 
-/// Printed width of `c` in this mode: 1 when it passes through, else the
-/// length of its escape.
-fn escaped_width(c: char, mode: Mode, backslash: bool) -> usize {
-    match c {
-        '\\' if backslash => 2,
-        ' ' if mode != Mode::Text => 4,
-        c if (c as u32) < 0x20 => 2,
-        c if c.is_ascii() && c != '\x7f' => 1,
-        // DEL, or a non-ASCII character that is escaped byte by byte.
-        c if c == '\x7f' || mode == Mode::Command || is_unprintable_unicode(c) => 4 * c.len_utf8(),
-        _ => 1,
+/// One step of either printer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unit<'a> {
+    /// A character printed as it is, a `putc()` for each of its bytes.
+    Raw(&'a [u8]),
+    /// A byte printed as `safepup()` writes it, one `fputs()`.
+    Escaped(u8),
+}
+
+impl Unit<'_> {
+    fn width(self) -> usize {
+        match self {
+            Unit::Raw(b) => b.len(),
+            Unit::Escaped(b) => safepup(b).1,
+        }
+    }
+
+    fn push(self, out: &mut Vec<u8>) {
+        match self {
+            Unit::Raw(b) => out.extend_from_slice(b),
+            Unit::Escaped(b) => {
+                let (text, len) = safepup(b);
+                out.extend_from_slice(&text[..len]);
+            }
+        }
+    }
+
+    fn call(self, out: &mut crate::render::Calls) {
+        match self {
+            Unit::Raw(b) => out.each_byte(b),
+            Unit::Escaped(b) => {
+                let (text, len) = safepup(b);
+                out.call(&text[..len]);
+            }
+        }
     }
 }
 
-/// What glibc's `iswprint()` rejects among the characters a `&str` can hold:
+/// `b` a step at a time as the C's two printers take it, each handed to
+/// `each`, which ends the walk with `false`. ASCII is every locale's alike,
+/// so `ctype` is asked of a byte past it alone; an answer of no bytes, or of
+/// more than there are, is one byte that is not printed.
+fn walk<'a>(
+    b: &'a [u8],
+    ctype: &dyn Ctype,
+    mode: Mode,
+    backslash: bool,
+    mut each: impl FnMut(Unit<'a>) -> bool,
+) {
+    let mut rest = b;
+    while let Some(&first) = rest.first() {
+        let (len, prints) = match first {
+            b'\\' => (1, !backslash),
+            b' ' => (1, mode == Mode::Text),
+            0..=0x7f => (1, !first.is_ascii_control()),
+            _ if mode == Mode::Command => (1, ctype.byte_prints(first)),
+            _ => match ctype.step(rest) {
+                (len, prints) if (1..=rest.len()).contains(&len) => (len, prints),
+                _ => (1, false),
+            },
+        };
+        let (unit, after) = rest.split_at(len);
+        rest = after;
+        if prints && !unit.iter().any(u8::is_ascii_control) {
+            if !each(Unit::Raw(unit)) {
+                return;
+            }
+        } else {
+            for &byte in unit {
+                if !each(Unit::Escaped(byte)) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn printed_by<'a>(b: &'a [u8], ctype: &dyn Ctype, mode: Mode, backslash: bool) -> Cow<'a, str> {
+    let mut escaped = false;
+    walk(b, ctype, mode, backslash, |unit| {
+        escaped = matches!(unit, Unit::Escaped(_));
+        !escaped
+    });
+    if !escaped {
+        return crate::carried::carry(b);
+    }
+    let mut out = Vec::with_capacity(b.len() + 8);
+    walk(b, ctype, mode, backslash, |unit| {
+        unit.push(&mut out);
+        true
+    });
+    Cow::Owned(match String::from_utf8(out) {
+        Ok(s) => match crate::carried::carry(s.as_bytes()) {
+            Cow::Borrowed(_) => s,
+            Cow::Owned(carried) => carried,
+        },
+        Err(e) => crate::carried::carry(e.as_bytes()).into_owned(),
+    })
+}
+
+/// What is unprintable where no C library is asked, and in JSON everywhere:
 /// the C0 and C1 control blocks (`char::is_control`, category Cc) and the two
-/// Unicode line separators (categories Zl and Zp). Everything else that is
-/// non-ASCII is text in a UTF-8 locale. JSON escapes the same set
+/// Unicode line separators (categories Zl and Zp). JSON escapes the same set
 /// (`render/json.rs`), so a name or command a terminal cannot show raw in the
 /// table is never raw in `-J`/`-j` either.
 pub(crate) fn is_unprintable_unicode(c: char) -> bool {
     c.is_control() || c == '\u{2028}' || c == '\u{2029}'
 }
 
-fn escape(s: &str, mode: Mode, backslash: bool) -> Cow<'_, str> {
-    // Borrow when nothing needs escaping; that is almost every cell.
-    let Some(first) = s
-        .char_indices()
-        .find(|&(_, c)| escaped_width(c, mode, backslash) != 1)
-        .map(|(i, _)| i)
-    else {
-        return Cow::Borrowed(s);
-    };
-    let mut out = String::with_capacity(s.len() + 8);
-    out.push_str(&s[..first]);
-    for c in s[first..].chars() {
-        push(&mut out, c, mode, backslash);
-    }
-    Cow::Owned(out)
-}
-
-/// Append `c` to `out` in printed form — `safepup()`, with the pass-through
-/// case folded in.
-fn push(out: &mut String, c: char, mode: Mode, backslash: bool) {
-    if escaped_width(c, mode, backslash) == 1 {
-        out.push(c);
-        return;
-    }
-    match c {
-        '\x08' => out.push_str("\\b"),
-        '\x0c' => out.push_str("\\f"),
-        '\n' => out.push_str("\\n"),
-        '\r' => out.push_str("\\r"),
-        '\t' => out.push_str("\\t"),
-        '\\' => out.push_str("\\\\"),
-        c if (c as u32) < 0x20 => {
-            out.push('^');
-            out.push((c as u8 + 0x40) as char);
-        }
-        c => {
-            // Space (COMMAND, `text_spaced`), DEL, and every escaped
-            // non-ASCII character: the C prints `\x%02x` for each byte it
-            // could not print.
-            let mut buf = [0u8; 4];
-            for b in c.encode_utf8(&mut buf).bytes() {
-                push_hex(out, b);
-            }
-        }
-    }
-}
-
-/// `\x%02x`, `safepup()`'s form for a byte it cannot print.
-fn push_hex(out: &mut String, b: u8) {
+/// `safepup(b)` (`lib/misc.c:1302-1347`): the escape, and its length.
+fn safepup(b: u8) -> ([u8; 4], usize) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    out.push_str("\\x");
-    out.push(HEX[usize::from(b >> 4)] as char);
-    out.push(HEX[usize::from(b & 0x0f)] as char);
+    let two = |second: u8| ([b'\\', second, 0, 0], 2);
+    match b {
+        0x08 => two(b'b'),
+        0x0c => two(b'f'),
+        b'\n' => two(b'n'),
+        b'\r' => two(b'r'),
+        b'\t' => two(b't'),
+        b'\\' => two(b'\\'),
+        0..=0x1f => ([b'^', b + 0x40, 0, 0], 2),
+        _ => (
+            [
+                b'\\',
+                b'x',
+                HEX[usize::from(b >> 4)],
+                HEX[usize::from(b & 0x0f)],
+            ],
+            4,
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -646,6 +721,104 @@ mod tests {
             let cmd = e.command(&hostile);
             assert!(cmd.is_ascii() && !cmd.contains(' '), "{cmd:?}");
             assert!(!e.text_spaced(&hostile).contains(' '));
+        }
+    }
+
+    /// ISO-8859-1's `isprint()`: a byte a character, 0x80 to 0x9f controls.
+    struct Latin1;
+    impl Ctype for Latin1 {
+        fn step(&self, text: &[u8]) -> (usize, bool) {
+            (1, self.byte_prints(text[0]))
+        }
+        fn byte_prints(&self, b: u8) -> bool {
+            b >= 0xa0
+        }
+    }
+
+    /// A charset of two bytes a character whose second may be ASCII, as
+    /// Big5's and GB18030's: 0x81 opens a printable one, 0x82 one that is
+    /// not.
+    struct Double;
+    impl Ctype for Double {
+        fn step(&self, text: &[u8]) -> (usize, bool) {
+            match text {
+                [0x81, _, ..] => (2, true),
+                [0x82, _, ..] => (2, false),
+                _ => (1, false),
+            }
+        }
+        fn byte_prints(&self, _: u8) -> bool {
+            false
+        }
+    }
+
+    /// Answers no C library gives.
+    struct Wrong(usize);
+    impl Ctype for Wrong {
+        fn step(&self, _: &[u8]) -> (usize, bool) {
+            (self.0, true)
+        }
+        fn byte_prints(&self, _: u8) -> bool {
+            true
+        }
+    }
+
+    fn by(ctype: &dyn Ctype, mode: Mode, b: &[u8]) -> Vec<u8> {
+        crate::carried::bytes(&printed_by(b, ctype, mode, true)).into_owned()
+    }
+
+    /// Measured against the C under `en_US.ISO-8859-1`: 0xe9 is raw in NAME
+    /// and in COMMAND, 0x9b, the 8-bit CSI, is `\x9b` in both.
+    #[test]
+    fn a_charset_of_one_byte_prints_its_own_bytes() {
+        for mode in [Mode::Text, Mode::Command] {
+            assert_eq!(by(&Latin1, mode, b"a\xe9\x9b\\"), b"a\xe9\\x9b\\\\");
+        }
+        assert_eq!(
+            by(&Latin1, Mode::Text, "é€".as_bytes()),
+            b"\xc3\xa9\xe2\\x82\xac"
+        );
+    }
+
+    /// Measured under `zh_CN.GB18030`: a character whose second byte is a
+    /// backslash is raw, both bytes; one that is not printed is a
+    /// `safepup()` for each byte, the ASCII one too.
+    #[test]
+    fn a_second_byte_that_is_ascii_belongs_to_its_character() {
+        assert_eq!(by(&Double, Mode::Text, b"\x81\\\\n"), b"\x81\\\\\\n");
+        assert_eq!(
+            by(&Double, Mode::Text, b"\x8230\x82\\"),
+            b"\\x82\\x330\\x82\\\\"
+        );
+        assert_eq!(by(&Double, Mode::Command, b"\x81\\"), b"\\x81\\\\");
+        // Never a control byte, whatever the locale says of its character.
+        assert_eq!(by(&Double, Mode::Text, b"\x81\x1b[2J"), b"\\x81^[[2J");
+    }
+
+    #[test]
+    fn a_length_that_cannot_be_is_one_byte_escaped() {
+        for len in [0, 3, usize::MAX] {
+            assert_eq!(
+                by(&Wrong(len), Mode::Text, b"\xe9\xe9"),
+                b"\\xe9\\xe9",
+                "{len}"
+            );
+        }
+    }
+
+    /// Text said to be printed is held to what the locale prints.
+    #[test]
+    fn printed_text_is_checked() {
+        assert!(U.is_printed("20,a\\xc3\\\\é,3r".as_bytes()));
+        for bad in [&b"a\x1b[2J"[..], b"\x7f", "\u{9b}".as_bytes(), b"\xe9"] {
+            assert!(!U.is_printed(bad), "{bad:x?}");
+        }
+    }
+
+    #[test]
+    fn a_commands_width_is_what_it_prints() {
+        for b in [&b"sleep"[..], b"a b\x01\\", "é日".as_bytes(), b"\xff\x7f"] {
+            assert_eq!(U.command_width(b), U.command_bytes(b).len(), "{b:x?}");
         }
     }
 }

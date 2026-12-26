@@ -496,7 +496,7 @@ pub struct SocketInfo {
 pub struct BoundPath {
     /// The bound path, as the kernel reports it: what a path argument typed
     /// exactly as it finds the socket by. `None` when it is not UTF-8, which
-    /// no argument can be, so that its U+FFFD form cannot pass for another
+    /// no argument can be, so that its carried form cannot pass for another
     /// socket's path that really holds U+FFFD.
     pub path: Option<String>,
     /// The identity of the socket file at `path` (its `st_dev` and inode, as
@@ -831,6 +831,37 @@ impl NameAddition {
     }
 }
 
+/// The bytes a NAME, or a part of one, is: what it carries
+/// ([`crate::carried`]). On Windows a name is UTF-16 text and carries none.
+pub(crate) fn name_bytes(name: &str) -> std::borrow::Cow<'_, [u8]> {
+    if cfg!(windows) {
+        std::borrow::Cow::Borrowed(name.as_bytes())
+    } else {
+        crate::carried::bytes(name)
+    }
+}
+
+/// A NAME as text for JSON, which must be UTF-8: what it carries that is no
+/// character is U+FFFD (DIVERGENCES 93).
+pub(crate) fn name_text(name: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) {
+        std::borrow::Cow::Borrowed(name)
+    } else {
+        crate::carried::lossy(name)
+    }
+}
+
+/// A part of a NAME escaped by `esc`, its carried bytes read as bytes.
+fn printed_text<'a>(
+    name: &'a str,
+    esc: &crate::render::escape::Escaper,
+) -> std::borrow::Cow<'a, str> {
+    match name_bytes(name) {
+        std::borrow::Cow::Borrowed(_) => esc.text(name),
+        std::borrow::Cow::Owned(b) => std::borrow::Cow::Owned(esc.bytes(&b).into_owned()),
+    }
+}
+
 impl OpenFile {
     /// NAME without its addition: the C's `Lf->nm`, which JSON's `name` is.
     /// `None` when that is empty, as the C's is NULL for a `NOFD` row, whose
@@ -885,16 +916,13 @@ impl OpenFile {
             .map(|a| a.base() as usize)
             .filter(|&at| self.name.is_char_boundary(at));
         let Some(at) = split else {
-            return esc.text(&self.name);
+            return printed_text(&self.name, esc);
         };
         let (text, tail) = self.name.split_at(at);
-        if tail
-            .chars()
-            .any(crate::render::escape::is_unprintable_unicode)
-        {
-            return esc.text(&self.name);
+        if !esc.is_printed(&name_bytes(tail)) {
+            return printed_text(&self.name, esc);
         }
-        let mut out = esc.text(text).into_owned();
+        let mut out = printed_text(text, esc).into_owned();
         out.push_str(tail);
         std::borrow::Cow::Owned(out)
     }
@@ -913,18 +941,15 @@ impl OpenFile {
             .map(|a| a.base() as usize)
             .filter(|&at| self.name.is_char_boundary(at));
         let Some(at) = split else {
-            esc.text_calls(&self.name, out);
+            esc.bytes_calls(&name_bytes(&self.name), out);
             return;
         };
         let (text, tail) = self.name.split_at(at);
-        if tail
-            .chars()
-            .any(crate::render::escape::is_unprintable_unicode)
-        {
-            esc.text_calls(&self.name, out);
+        if !esc.is_printed(&name_bytes(tail)) {
+            esc.bytes_calls(&name_bytes(&self.name), out);
             return;
         }
-        esc.text_calls(text, out);
+        esc.bytes_calls(&name_bytes(text), out);
         out.printed(tail);
     }
 
@@ -935,9 +960,8 @@ impl OpenFile {
     /// `text` is escaped into it, so the addition stays one piece.
     pub fn add_name_addition(&mut self, text: &str) {
         if self.name_addition.is_some_and(NameAddition::printed) {
-            let printed = crate::render::escape::Escaper::for_host()
-                .text(text)
-                .into_owned();
+            let printed =
+                printed_text(text, &crate::render::escape::Escaper::for_host()).into_owned();
             self.push_addition(&printed, true);
         } else {
             self.push_addition(text, false);
@@ -952,9 +976,8 @@ impl OpenFile {
         if let Some(a) = self.name_addition.filter(|a| !a.printed()) {
             let at = a.base() as usize;
             if let Some(plain) = self.name.get(at..) {
-                let escaped = crate::render::escape::Escaper::for_host()
-                    .text(plain)
-                    .into_owned();
+                let escaped =
+                    printed_text(plain, &crate::render::escape::Escaper::for_host()).into_owned();
                 self.name.truncate(at);
                 self.name.push_str(&escaped);
                 self.name_addition = NameAddition::at(at, true, a.shown());

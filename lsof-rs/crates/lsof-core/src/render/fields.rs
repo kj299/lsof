@@ -401,8 +401,10 @@ pub fn write_with_names(
             }
         }
         if want('M') {
-            if let Some(tc) = &p.task_command {
-                push!(b'M', &esc.text(tc));
+            if let Some(tc) = p.task_command_bytes() {
+                let shown = esc.bytes(tc);
+                let shown = crate::carried::bytes(&shown);
+                out.call([b"M", &*shown, &[term]].concat());
             }
         }
         if want('g') {
@@ -428,7 +430,11 @@ pub fn write_with_names(
         if want('L') {
             out.write_to(w)?;
             if let Some(user) = login(p) {
-                push!(b'L', &esc.bytes(&user));
+                {
+                    let shown = esc.bytes(&user);
+                    let shown = crate::carried::bytes(&shown);
+                    out.call([b"L", &*shown, &[term]].concat());
+                }
             }
         }
         // In `-F0` a set's last field keeps its NUL and gets a NL after it —
@@ -797,6 +803,21 @@ mod tests {
             Escaper::UNIX,
         );
         assert_eq!(out, format!("p{}\ncx\\xff\nLab\\xffcd\n", p.pid));
+        // `-F M` too: a thread name's own bytes, not U+FFFD's.
+        let mut task = p.clone();
+        task.tid = Some(7);
+        task.task_command = Some("t\u{fffd}".into());
+        if let Some(raw) = task.raw_names.as_deref_mut() {
+            raw.task_command = Some(b"t\xff"[..].into());
+        }
+        let out = render(
+            std::slice::from_ref(&task),
+            false,
+            Some(&['M']),
+            TcpInfoFlags::default(),
+            Escaper::UNIX,
+        );
+        assert!(out.contains("Mt\\xff\n"), "{out}");
         let table = crate::render::table::render(
             std::slice::from_ref(&p),
             crate::render::table::TableOpts::new(Escaper::UNIX),

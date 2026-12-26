@@ -546,6 +546,29 @@ can be polled and a rustix one read as a `File`; no crate added) and
 `event`, for the `poll(2)` that waits on a zone file that is no regular
 file.
 
+**`lsof-ctype` asks the C library which characters the locale prints**
+(DIVERGENCES 187, 2026-12-26). Six `unsafe` blocks: `newlocale()`,
+`uselocale()` twice (put in force, put back), `mbrtowc()`, `iswprint()` and
+`isprint_l()`. No crate added to the lock file but itself. What it trusts, and
+what it does not:
+
+- *The locale's files.* `newlocale()` maps the locale the environment names
+  (`LOCPATH`, `LC_ALL`) and, for a charset that is not UTF-8, glibc loads a
+  conversion module (`GCONV_PATH`): code chosen by the environment of the
+  user who runs lsof, exactly as the C's `setlocale()` does, and like
+  `LD_PRELOAD` no boundary. glibc ignores both variables in a set-uid
+  program; `sudo` drops them.
+- *Its answers.* A length is checked against the bytes given before it is
+  used, in the crate and again in `lsof-core`'s walk; a wrong "printable"
+  can never let an ASCII control byte through, as those are not asked about
+  and a character that holds one is escaped.
+- *What reaches the terminal.* In a charset of one byte a character, bytes
+  0x80 to 0xff the locale calls printable are written raw, as the C writes
+  them. In CP1252 and KOI8-R 0x9b is such a byte, and is the 8-bit CSI to a
+  terminal that is not in fact using that charset: the locale's word is
+  taken for what the terminal is, as by every program. Under UTF-8 and "C"
+  no such byte is ever raw.
+
 **`lsof-sigpipe` is the one crate of the workspace's own with `unsafe` on
 every Unix target: what must happen before the Rust runtime starts**
 (DIVERGENCES 36, 170, 171). Two things, in one constructor in
@@ -1471,7 +1494,7 @@ C code so the triage can be checked. The ones that bear on this model:
   its unix `tcp_info` reads `lts.state.i`, which the unix path never
   initialises (`dsock.c:3674`, `lib/proc.c:126`), latent, `{}` in every
   measurement (138); a uid of 2^31 or more prints negative (68). None
-  reproduced: lsof-rs escapes them, prints U+FFFD, never a unix state, and
+  reproduced: lsof-rs escapes them, prints U+FFFD in JSON, never a unix state, and
   the uid unsigned.
 
 ### 6b. The Phase-0 flaw scan

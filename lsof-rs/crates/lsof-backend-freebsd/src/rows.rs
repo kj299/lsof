@@ -254,8 +254,8 @@ fn blank(fd: FdType) -> OpenFile {
     }
 }
 
-fn lossy(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).into_owned()
+fn carried(b: &[u8]) -> String {
+    lsof_core::carried::carry(b).into_owned()
 }
 
 /// The row of a special: `cwd`, `rtd`, `jld`, `txt` or `ctty`. The C hands
@@ -325,11 +325,11 @@ pub fn numbered(k: &KFile, pid: i32, env: &dyn Env, opts: Opts) -> OpenFile {
             if k.file_fileid() != VNOVAL {
                 f.node = Some(k.file_fileid().to_string());
             }
-            f.name = lossy(k.path());
+            f.name = carried(k.path());
         }
         kf::TYPE_PROCDESC => {
             f.file_type = FileType::Other("PROCDSC".into());
-            f.name = lossy(k.path());
+            f.name = carried(k.path());
             f.add_name_addition(&format!("pid={}", k.proc_pid()));
         }
         other => {
@@ -392,9 +392,9 @@ fn vnode(f: &mut OpenFile, k: &KFile, pid: i32, env: &dyn Env) {
                 if overlaid == 1 {
                     let dp = (v.fsid != VNOVAL).then(|| dev_string(v.fsid));
                     let mut t = String::from("(nullfs ");
-                    t.push_str(&lossy(&v.fsname));
+                    t.push_str(&carried(&v.fsname));
                     t.push_str(" on ");
-                    t.push_str(&lossy(&v.dir));
+                    t.push_str(&carried(&v.dir));
                     if let Some(dp) = dp {
                         t.push_str(&format!(" ({dp})"));
                     }
@@ -472,10 +472,10 @@ fn vnode(f: &mut OpenFile, k: &KFile, pid: i32, env: &dyn Env) {
     match name {
         Some(n) => f.set_base_name(&n),
         None if !k.path().is_empty() => {
-            let mut n = lossy(k.path());
+            let mut n = carried(k.path());
             if let Some(v) = &vfs {
                 n.push_str(" (");
-                n.push_str(&lossy(&v.fsname));
+                n.push_str(&carried(&v.fsname));
                 n.push(')');
             }
             f.set_base_name(&n);
@@ -486,7 +486,7 @@ fn vnode(f: &mut OpenFile, k: &KFile, pid: i32, env: &dyn Env) {
                 None => None,
             };
             let shown = named.unwrap_or_else(|| match &vfs {
-                Some(v) => format!("{} ({})", lossy(&v.dir), lossy(&v.fsname)),
+                Some(v) => format!("{} ({})", carried(&v.dir), carried(&v.fsname)),
                 None => String::new(),
             });
             f.set_shown_name(&shown);
@@ -743,7 +743,7 @@ fn socket(f: &mut OpenFile, k: &KFile, env: &dyn Env) {
             f.device = Some(kptr(pcb.so));
             let path = unix_path(k.sa_local());
             f.name = if !path.is_empty() {
-                let p = lossy(path);
+                let p = carried(path);
                 if let Some(s) = f.socket.as_deref_mut() {
                     s.bound = Some(Box::new(lsof_core::BoundPath {
                         path: std::str::from_utf8(path).ok().map(str::to_string),

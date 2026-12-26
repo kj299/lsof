@@ -483,7 +483,7 @@ pub(crate) fn exempt_note(e: &ExemptFs) -> String {
     format!(
         "({}e {})",
         if e.plus { '+' } else { '-' },
-        e.path.to_string_lossy()
+        lsof_core::carried::carry(e.path.as_bytes())
     )
 }
 
@@ -587,7 +587,7 @@ fn metadata_outside(path: &[u8], exempt: &[ExemptFs], fs: Option<&SafeFs>) -> Op
 /// socket is then found by the path as typed only.
 ///
 /// `raw` is the path's own bytes when they are not UTF-8
-/// (`SocketTable::raw_path`): the `path` shown then holds U+FFFD, which names
+/// (`SocketTable::raw_path`): the `path` shown then carries bytes, which names
 /// no file, and stat'ing it would lose the socket the way `maps` once lost a
 /// mapped file.
 fn socket_file_id(
@@ -752,7 +752,10 @@ pub(crate) fn nfs_suffix(
     let m = mounts
         .iter()
         .find(|m| m.device == Some(dev) && path.starts_with(m.dir.as_bytes()))?;
-    Some(format!(" ({})", m.fsname.to_string_lossy()))
+    Some(format!(
+        " ({})",
+        lsof_core::carried::carry(m.fsname.as_bytes())
+    ))
 }
 
 /// The C's `UNKN*` TYPE code for an fd kind — `UNKNfd`, `UNKNcwd`, `UNKNrtd`,
@@ -1119,7 +1122,7 @@ fn row(
             fd,
             access: AccessMode::Unknown,
             file_type: FileType::Exempt(kind),
-            name: target.to_string_lossy().into_owned(),
+            name: lsof_core::carried::carry(target.as_os_str().as_bytes()).into_owned(),
             device: Some(e.device.map_or_else(|| "UNKNOWN".to_string(), dev_string)),
             size: None,
             // Pass the fdinfo position through rather than defaulting it:
@@ -1182,7 +1185,7 @@ fn row(
         _ => None,
     };
 
-    let name = target.to_string_lossy().into_owned();
+    let name = lsof_core::carried::carry(target.as_os_str().as_bytes()).into_owned();
 
     // A socket fd's link target carries only `socket:[inode]`; the inode is the
     // join key into /proc/net. A hit replaces the L0 row wholesale — real TYPE

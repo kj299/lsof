@@ -338,7 +338,7 @@ meet. Each number is a row there, with the measurement behind it.
     a process, lsof-rs 0.3 s and 20 MB), and lsof-rs's bound on the lists
     `i` writes out (20,000 `[[:upper:]]` under `i` are `out of memory`);
     and the locale: lsof-rs reads expressions and commands as UTF-8
-    whatever `LC_CTYPE` says, where the C under `LC_ALL=C` reads bytes
+    whatever `LC_CTYPE` says (only what is escaped follows it, 187), where the C under `LC_ALL=C` reads bytes
     (`/caf.$/` lists `café` in lsof-rs alone).
   - **The bounded calls' helper** (144) keeps `/dev/null` on descriptor 2,
     where the C's child has none: on a run that names a path, a listing that
@@ -539,9 +539,9 @@ meet. Each number is a row there, with the measurement behind it.
   located`, exit 1).
 - **Output shape:** `-J`/`-j` print the C's schema since 2.0.0 (91), but an
   Internet row keeps a `name` (134) and DEL, C1 and U+2028/2029 are escaped
-  (135), both C-DEFECT; a byte that is not UTF-8 prints as U+FFFD in NAME,
-  TASKCMD and JSON, where the C prints `\xff` (COMMAND, USER and their `-F`
-  fields print it as the C; 93); the `lsof: no pwd entry for UID N` warnings
+  (135), both C-DEFECT; a byte that is not UTF-8 is U+FFFD in JSON, which
+  must be UTF-8, where the C writes the byte (93; everywhere else it prints
+  as the C's); the `lsof: no pwd entry for UID N` warnings
   (Linux) are written before the listing, so on a merged stream (`2>&1`)
   whose listing passes 4 KiB they sit where the C's do not (the C writes the
   printing pass's where its stdout buffer flushes, mid-line), though each

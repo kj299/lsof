@@ -349,7 +349,7 @@ name = "no-fsdir-fallback"
 rule = "a row with no NAME prints its file system's dir (fsdev)"
 [[mutant.edit]]
 file = "crates/lsof-backend-freebsd/src/rows.rs"
-old = "Some(v) => format!(\"{} ({})\", lossy(&v.dir), lossy(&v.fsname)),"
+old = "Some(v) => format!(\"{} ({})\", carried(&v.dir), carried(&v.fsname)),"
 new = "Some(_) => String::new(),"
 
 [[mutant]]

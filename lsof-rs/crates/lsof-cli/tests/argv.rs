@@ -91,6 +91,7 @@ fn a_file_named_by_bytes_is_listed() {
     let held = std::fs::File::create(&path).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_lsof"))
         .env("RES_OPTIONS", "attempts:0")
+        .env("LC_ALL", "C.UTF-8")
         .args(["-Fn", "-a", "-p", &std::process::id().to_string()])
         .arg(&path)
         .output()
@@ -99,8 +100,7 @@ fn a_file_named_by_bytes_is_listed() {
     let _ = std::fs::remove_dir_all(&dir);
     let text = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{text} {:?}", out.stderr);
-    // Listed; how a NAME that is not UTF-8 is shown is another matter (the
-    // C `\xff`, lsof-rs U+FFFD where the name comes from the kernel).
+    // Listed, its byte printed as the C prints it (DIVERGENCES 93, 187).
     assert!(text.contains("\nn/"), "{text:?}");
-    assert!(text.contains("name\n"), "{text:?}");
+    assert!(text.contains("/bad\\xffname\n"), "{text:?}");
 }

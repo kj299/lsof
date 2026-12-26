@@ -409,9 +409,9 @@ name = "printed-tail-escaped-again"
 rule = "a printed addition is printed as it stands (56)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/model.rs"
-old = '''        let mut out = esc.text(text).into_owned();
+old = '''        let mut out = printed_text(text, esc).into_owned();
         out.push_str(tail);'''
-new = '''        let mut out = esc.text(text).into_owned();
+new = '''        let mut out = printed_text(text, esc).into_owned();
         out.push_str(&esc.text(tail));'''
 
 [[mutant]]
@@ -419,12 +419,10 @@ name = "printed-tail-trusted"
 rule = "a printed addition holding a control is escaped after all (56)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/model.rs"
-old = '''            .any(crate::render::escape::is_unprintable_unicode)
-        {
-            return esc.text(&self.name);'''
-new = '''            .any(|_| false)
-        {
-            return esc.text(&self.name);'''
+old = '''        if !esc.is_printed(&name_bytes(tail)) {
+            return printed_text(&self.name, esc);'''
+new = '''        if false {
+            return printed_text(&self.name, esc);'''
 
 [[mutant]]
 name = "addition-base-moves"
@@ -439,9 +437,8 @@ name = "plain-addition-after-printed-raw"
 rule = "an addition after printed text is escaped into it (56)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/model.rs"
-old = '''            let printed = crate::render::escape::Escaper::for_host()
-                .text(text)
-                .into_owned();'''
+old = '''            let printed =
+                printed_text(text, &crate::render::escape::Escaper::for_host()).into_owned();'''
 new = '''            let printed = text.to_string();'''
 
 [[mutant]]
@@ -566,11 +563,11 @@ rule = "a byte escape is cut whole or not at all (92)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/escape.rs"
 old = '''            if used + w > width {
-                break;
+                return false;
             }
             used += w;'''
 new = '''            if used + 1 > width {
-                break;
+                return false;
             }
             used += w;'''
 

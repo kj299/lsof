@@ -72,6 +72,7 @@ dependencies = [
  "lsof-backend-linux",
  "lsof-backend-windows",
  "lsof-core",
+ "lsof-ctype",
  "lsof-sigpipe",
 ]
 
@@ -81,6 +82,13 @@ version = "2.0.0"
 dependencies = [
  "regex",
  "regex-syntax",
+]
+
+[[package]]
+name = "lsof-ctype"
+version = "2.0.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

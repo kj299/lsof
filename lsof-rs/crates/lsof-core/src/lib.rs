@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod carried;
 pub mod dns;
 mod endpoints;
 pub use endpoints::{EndpointTables, UnixEnds};
@@ -39,7 +40,7 @@ pub use model::{
     NameAddition, OpenFile, Process, Protocol, RawNames, SockState, SocketInfo, TcpState,
     UnixState,
 };
-pub use render::Escaper;
+pub use render::{set_ctype, Ctype, Escaper};
 pub use safefs::{Blocking, FileStat, FsCalls, InProcess, SafeFs};
 pub use selection::{
     CommandMatch, CommandWidth, DirArg, EndpointMode, ExemptFs, FdFilter, FdKind, FdSpec,
