@@ -9024,3 +9024,50 @@ name = "program-name-field-help"
 args = ["-F", "?"]
 env = { LSOF_DIFF_AS = "1" }
 with_stderr = true
+
+# AX.25, IPX and SCTP sockets (DIVERGENCES 189), which lsof-rs had read no
+# table of, beside fixture NETT: its tables stand in for the kernel's, over
+# each binary's own `/proc/PID/net`.
+
+[[case]]
+name = "socket-tables-rows"
+args = ["-n", "-P", "-a", "-p", "{NETT}", "-d", "20-32"]
+env = { LSOF_DIFF_MT = "nettables" }
+with_stderr = true
+
+[[case]]
+# AX.25 and SCTP give DEVICE as text (`d`), IPX the socket's own (`D`), and
+# SCTP alone a protocol (`P`) for its inode.
+name = "socket-tables-fields"
+args = ["-n", "-P", "-F", "-a", "-p", "{NETT}", "-d", "20-32"]
+env = { LSOF_DIFF_MT = "nettables" }
+
+[[case]]
+# The queues and state are no part of JSON's `name`, so an AX.25 socket,
+# which has nothing else, has none.
+name = "socket-tables-json"
+args = ["-n", "-P", "-j", "-a", "-p", "{NETT}", "-d", "20-31"]
+env = { LSOF_DIFF_MT = "nettables" }
+
+[[case]]
+# `-X` skips the TCP table (fd 32 is then SCTP's), and none of these.
+name = "socket-tables-are-not-gated-by-X"
+args = ["-n", "-P", "-X", "-a", "-p", "{NETT}", "-d", "20-32"]
+env = { LSOF_DIFF_MT = "nettables" }
+
+[[case]]
+# None is an Internet file: `-i` finds the TCP listener alone.
+name = "socket-tables-are-not-selected-by-i"
+args = ["-n", "-P", "-a", "-p", "{NETT}", "-i"]
+env = { LSOF_DIFF_MT = "nettables" }
+
+[[case]]
+# Nor a UNIX one, though fd 31, which the AX.25 table lists first, is.
+name = "socket-tables-are-not-selected-by-U"
+args = ["-n", "-P", "-a", "-p", "{NETT}", "-U"]
+env = { LSOF_DIFF_MT = "nettables" }
+
+[[case]]
+name = "socket-tables-under-E-and-T"
+args = ["-n", "-P", "-E", "-Tqs", "-a", "-p", "{NETT}", "-d", "20-32"]
+env = { LSOF_DIFF_MT = "nettables" }

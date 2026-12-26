@@ -422,9 +422,9 @@ rule = "`/proc/net/icmp` is read: a bound ping socket is an `icmp` row (159)"
 [[mutant.edit]]
 file = "crates/lsof-backend-linux/src/net.rs"
 old = '''        t.load_icmp(icmp);
-        t
+        t.load_ax25_ipx(net);
 '''
-new = '''        t
+new = '''        t.load_ax25_ipx(net);
 '''
 
 [[mutant]]
@@ -441,12 +441,12 @@ rule = "`-X` does not skip `/proc/net/icmp` (159)"
 [[mutant.edit]]
 file = "crates/lsof-backend-linux/src/net.rs"
 old = '''        t.load_icmp(icmp);
-        t
+        t.load_ax25_ipx(net);
 '''
 new = '''        if !skip_inet {
             t.load_icmp(icmp);
         }
-        t
+        t.load_ax25_ipx(net);
 '''
 
 [[mutant]]

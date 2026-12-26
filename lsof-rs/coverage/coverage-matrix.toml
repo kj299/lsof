@@ -461,6 +461,14 @@ args = ["-n", "-P", "-a", "-d", "20-24", "-p", "PID"]
 covers = ["type:icmp"]
 
 [[case]]
+name = "linux/ax25-and-ipx-rows"
+# ../differential/linux-matrix.toml socket-tables-*: fixture NETT's sockets,
+# typed `ax25` and `ipx` from stand-in tables bound over /proc/PID/net, no
+# kernel here having either (DIVERGENCES 189).
+args = ["-n", "-P", "-a", "-d", "20-25", "-p", "PID"]
+covers = ["type:ax25", "type:ipx"]
+
+[[case]]
 name = "linux/netlink-and-unlisted-table"
 # ../differential/linux-matrix.toml netlink-and-unlisted-*: fixture NLK's
 # bound netlink sockets, typed `netlink` from /proc/net/netlink (DIVERGENCES

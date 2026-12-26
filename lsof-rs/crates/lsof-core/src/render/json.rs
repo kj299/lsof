@@ -200,7 +200,7 @@ fn file_members(m: &mut Members<'_>, f: &OpenFile, o: &JsonOpts<'_>) {
     }
     if o.want('d') {
         if let Some(d) = device_text(f) {
-            m.str("device", d);
+            m.str("device", &crate::model::name_text(d));
         }
     }
     // From `fs_device` itself: a socket's and an `-e` row's too, which the C

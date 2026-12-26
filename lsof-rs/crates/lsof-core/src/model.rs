@@ -863,6 +863,16 @@ fn printed_text<'a>(
 }
 
 impl OpenFile {
+    /// DEVICE as the table and `-F d` print it: escaped by `esc`. Only an
+    /// AX.25 socket's has anything to escape, its interface's name, which the
+    /// C prints raw (DIVERGENCES 189).
+    pub fn printed_device(&self, esc: &crate::render::escape::Escaper) -> String {
+        self.device
+            .as_deref()
+            .map(|d| printed_text(d, esc).into_owned())
+            .unwrap_or_default()
+    }
+
     /// NAME without its addition: the C's `Lf->nm`, which JSON's `name` is.
     /// `None` when that is empty, as the C's is NULL for a `NOFD` row, whose
     /// whole NAME is the addition. An addition longer than the name, or one

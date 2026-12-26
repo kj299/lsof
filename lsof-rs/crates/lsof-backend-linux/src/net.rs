@@ -53,6 +53,9 @@ pub struct SocketEntry {
     /// a raw socket's `local->remote st=NN` (`dsock.c:3542-3575`). `None`
     /// for the rest, which build theirs from `info` and the `type=` tail.
     pub name: Option<String>,
+    /// What follows NAME that the C keeps apart from it (`Lf->nma`), and
+    /// JSON leaves out: an AX.25 or IPX socket's queues and state.
+    pub addition: Option<String>,
     /// The `type=…` tail lsof puts in NAME, for the two families that have
     /// one: AF_UNIX's ` type=STREAM` and AF_PACKET's `type=SOCK_RAW`. For a
     /// unix row the state is **not** part of it — the C keeps that in
@@ -64,7 +67,7 @@ pub struct SocketEntry {
 
 #[derive(Default)]
 pub struct SocketTable {
-    by_inode: HashMap<u64, SocketEntry>,
+    pub(crate) by_inode: HashMap<u64, SocketEntry>,
     /// The bound path's own bytes, by inode, for each AF_UNIX socket whose
     /// path is not UTF-8: `SocketEntry::path` then carries each stray
     /// byte, which names no file, and a `stat` of the socket file there needs
@@ -124,10 +127,14 @@ impl SocketTable {
         t.load_netlink("/proc/net/netlink");
         t.load_packet("/proc/net/packet");
         t.load_unix("/proc/net/unix");
-        // Last, and whatever `-X` says: the C looks a socket up in
-        // `/proc/net/icmp` only when no other table has it, and has no
-        // `Fxopt` test there (`dsock.c:4095-4100`).
+        // Last, SCTP's and then this one, and whatever `-X` says: the C looks
+        // a socket up in `/proc/net/icmp` only when no other table has it,
+        // and has no `Fxopt` test at either (`dsock.c:4039-4100`). AX.25's
+        // and IPX's it reads before all, so theirs replace what is there.
+        let net = Path::new("/proc/net");
+        t.load_sctp(net);
         t.load_icmp(icmp);
+        t.load_ax25_ipx(net);
         t
     }
 
@@ -145,14 +152,14 @@ impl SocketTable {
     }
 
     /// Whether socket `inode` is in a table the C's `process_proc_sock()`
-    /// reads before `/proc/net/unix`: IPv4 raw, netlink or packet (`dsock.c:
-    /// 3530, 3590, 3617`; lsof-rs reads no AX.25 or IPX table). Such a socket
+    /// reads before `/proc/net/unix`: AX.25, IPX, IPv4 raw, netlink or packet
+    /// (`dsock.c:3449, 3472, 3530, 3590, 3617`). Such a socket
     /// never brings the C to `get_unix()`.
     pub fn read_before_unix(&self, inode: u64) -> bool {
         self.by_inode
             .get(&inode)
             .is_some_and(|e| match &e.file_type {
-                FileType::Socket(t) => matches!(*t, "raw" | "netlink"),
+                FileType::Socket(t) => matches!(*t, "ax25" | "ipx" | "raw" | "netlink"),
                 FileType::Other(t) => t == "pack",
                 _ => false,
             })
@@ -235,6 +242,7 @@ impl SocketTable {
                     device: Some(inode.to_string()),
                     node: proto.as_str().to_string(),
                     name: None,
+                    addition: None,
                     type_suffix: None,
                 },
             );
@@ -277,6 +285,7 @@ impl SocketTable {
                     device: None,
                     node: inode.to_string(),
                     name: Some(name),
+                    addition: None,
                     type_suffix: None,
                 },
             );
@@ -348,6 +357,7 @@ impl SocketTable {
                 device: None,
                 node: inode.to_string(),
                 name: Some(format!("{local}->{remote}")),
+                addition: None,
                 type_suffix: None,
             });
         }
@@ -405,6 +415,7 @@ impl SocketTable {
                 device: None,
                 node: inode.to_string(),
                 name: Some(netlink_name(proto)),
+                addition: None,
                 type_suffix: None,
             });
         }
@@ -487,6 +498,7 @@ impl SocketTable {
                     device: Some(inode.to_string()),
                     node: packet_node(proto),
                     name: None,
+                    addition: None,
                     type_suffix: Some(socket_type_suffix(ty)),
                 },
             );
@@ -582,6 +594,7 @@ impl SocketTable {
                     device: Some(device),
                     node: inode.to_string(),
                     name: None,
+                    addition: None,
                     type_suffix: Some(unix_suffix(f[UNIX_TYPE])),
                 },
             );

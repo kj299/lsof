@@ -11,6 +11,15 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — AX.25, IPX and SCTP sockets on Linux (2026-12-26)
+- **`/proc/net/ax25`, `/proc/net/ipx` and `/proc/net/sctp/*` are read**, and
+  their sockets printed as the C prints them: `ax25` and `ipx` rows with
+  their addresses, queues and state, and `sock … SCTP` rows naming the
+  association or endpoint. They had been `sock … protocol: X` (DIVERGENCES
+  189). Measured beside the C over stand-in tables, not on a kernel that has
+  these protocols. An SCTP line with no address, which ends the C's whole
+  run, costs only its addresses here.
+
 ### Changed — messages open with the name lsof was started by (2026-12-26)
 - **`lsof: ` is now the last part of `argv[0]`** (Linux, FreeBSD), as in the
   C: run through a symlink named `lsof-c`, every error, warning, `-V` line,
