@@ -213,6 +213,8 @@ descriptor limit (`ulimit -n`), for what a run does when it cannot open
 another descriptor; or LSOF_DIFF_STACK: both run under that stack limit in
 KiB (`ulimit -s`), for a C defect whose cost is the depth of its recursion,
 so that it ends the same way on every host whatever stack the host gives.
+Or LSOF_DIFF_AS: both run through a symlink named `lsof-as`, the name every
+message then opens with (DIVERGENCES 188).
 
 The cases about how lsof starts (DIVERGENCES 170-172, 175) set LSOF_DIFF_MT
 to an `su-*` mode of `mt-wrap.sh` (`SU_MODES`): a descriptor handed down,
@@ -307,7 +309,7 @@ MKTIME_RULE = {
 }
 
 USAGE_RULES = [
-    {"name": "usage-c-version", "regex": "^lsof \\d+\\.\\d+\\.\\d+$", "replacement": "<USAGE>"},
+    {"name": "usage-c-version", "regex": "^lsof(?:-as)? \\d+\\.\\d+\\.\\d+$", "replacement": "<USAGE>"},
     {"name": "usage-c-links",
      "regex": "^ latest (revision|FAQ|\\(non-formatted\\) man page): https://github\\.com/lsof-org/lsof\\S*$",
      "replacement": ""},
@@ -315,7 +317,7 @@ USAGE_RULES = [
      "regex": "^ (usage: \\[-\\?abhHKlnNoOPRtUvVX\\]|\\[-F \\[f\\]\\] \\[-g \\[s\\]\\]|\\[\\+\\|-r \\[t\\]\\] \\[-s \\[p:s\\]\\]) .*\\[.*\\]$",
      "replacement": ""},
     {"name": "usage-c-help", "regex": "^Use the ``-h'' option to get more help information\\.$", "replacement": ""},
-    {"name": "usage-rs", "regex": "^Try 'lsof -h' for usage\\.$", "replacement": "<USAGE>"},
+    {"name": "usage-rs", "regex": "^Try 'lsof(?:-as)? -h' for usage\\.$", "replacement": "<USAGE>"},
 ]
 
 EXIT_INFRA = 2
@@ -1440,6 +1442,13 @@ def unprivileged_wrapper(
     lines.append('if [ -n "$LSOF_DIFF_NOFILE" ]; then ulimit -n "$LSOF_DIFF_NOFILE" || exit 2; fi\n')
     # And a case that sets LSOF_DIFF_STACK under that stack limit (KiB).
     lines.append('if [ -n "$LSOF_DIFF_STACK" ]; then ulimit -s "$LSOF_DIFF_STACK" || exit 2; fi\n')
+    # And one that sets LSOF_DIFF_AS through a link of another name, which is
+    # the name its messages open with (DIVERGENCES 188).
+    as_dir = path + ".as"
+    os.mkdir(as_dir)
+    link = os.path.join(as_dir, "lsof-as")
+    os.symlink(os.path.abspath(binary), link)
+    lines.append(f'if [ -n "$LSOF_DIFF_AS" ]; then exec {shlex.quote(link)} "$@"; fi\n')
     if race is not None:
         argv = " ".join(shlex.quote(a) for a in race)
         lines.append(
@@ -4799,7 +4808,7 @@ def run(args) -> int:
             else None
         )
         nofile = any(
-            k in c.get("env", {}) for c in cases for k in ("LSOF_DIFF_NOFILE", "LSOF_DIFF_STACK")
+            k in c.get("env", {}) for c in cases for k in ("LSOF_DIFF_NOFILE", "LSOF_DIFF_STACK", "LSOF_DIFF_AS")
         )
         race = optional["WRACE"][0] is not None and any(needs_race(c) for c in cases)
         mt = (
@@ -5068,6 +5077,10 @@ def self_test() -> int:
         check("the wrapper sets a case's stack limit before it runs anything",
               'ulimit -s "$LSOF_DIFF_STACK"' in text
               and text.index("LSOF_DIFF_STACK") < text.index("LSOF_DIFF_FUSE"))
+        link = os.path.join(td, "w.sh.as", "lsof-as")
+        check("the wrapper runs an LSOF_DIFF_AS case through a link named lsof-as",
+              f'if [ -n "$LSOF_DIFF_AS" ]; then exec {link} "$@"; fi' in text
+              and os.readlink(link) == "/bin/true")
         w = unprivileged_wrapper(td, "r.sh", "/bin/true", None, None, ["race.py", "--side", "rs"])
         with open(w) as f:
             text = f.read()

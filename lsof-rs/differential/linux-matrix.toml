@@ -9001,3 +9001,26 @@ name = "startup-descriptor-limit-leaves-four-plus-d"
 args = ["-n", "-P", "-a", "-p", "{A}", "-d", "cwd", "+d", "/"]
 env = { LSOF_DIFF_NOFILE = "7" }
 with_stderr = true
+
+[[case]]
+# Every message opens with the name lsof was started by, the last part of
+# argv[0] (`main.c:157-161`, DIVERGENCES 188): here a symlink's. lsof-rs had
+# said `lsof: ` whatever it was called. -V's lines, on stdout.
+name = "program-name-unlocated"
+args = ["-V", "-n", "-P", "-a", "-p", "{A}", "-d", "999", "-c", "nosuch-cmd", "-g", "999999999", "-u", "^root", "/nosuch-lsof-diff"]
+env = { LSOF_DIFF_AS = "1" }
+with_stderr = true
+
+[[case]]
+# The parse's errors and the warning among them, on stderr.
+name = "program-name-errors"
+args = ["-Q", "-W", "+J", "-S", "0", "-u", "nosuch-user", "+d", "/nosuch-lsof-diff"]
+env = { LSOF_DIFF_AS = "1" }
+with_stderr = true
+
+[[case]]
+# The heading of -F ?.
+name = "program-name-field-help"
+args = ["-F", "?"]
+env = { LSOF_DIFF_AS = "1" }
+with_stderr = true

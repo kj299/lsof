@@ -99,9 +99,9 @@ rule = "after an error, the help stands in place of the usage hint (150)"
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
 old = '''            if !reports.help {
-                say!("Try 'lsof -h' for usage.");'''
+                say!("Try '{} -h' for usage.", program());'''
 new = '''            if true {
-                say!("Try 'lsof -h' for usage.");'''
+                say!("Try '{} -h' for usage.", program());'''
 
 [[mutant]]
 name = "reports-forgotten-on-error"
@@ -231,6 +231,6 @@ rule = "after an error, -h stands in for the usage hint with -F ? too (150)"
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
 old = '''            if !reports.help {
-                say!("Try 'lsof -h' for usage.");'''
+                say!("Try '{} -h' for usage.", program());'''
 new = '''            if !reports.help || reports.field_help {
-                say!("Try 'lsof -h' for usage.");'''
+                say!("Try '{} -h' for usage.", program());'''

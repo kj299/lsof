@@ -141,10 +141,12 @@ rule = "a link -x l cannot follow says can't stat(P) symbolc link: E, unless ENO
 file = "crates/lsof-cli/src/args.rs"
 old = '''                            if dir.warn && err.kind() != std::io::ErrorKind::NotFound {
                                 fs.tell(&format!(
-                                    "lsof: WARNING: can't stat({}) symbolc link: {}",'''
+                                    "{}: WARNING: can't stat({}) symbolc link: {}",
+                                    program(),'''
 new = '''                            if false && dir.warn && err.kind() != std::io::ErrorKind::NotFound {
                                 fs.tell(&format!(
-                                    "lsof: WARNING: can't stat({}) symbolc link: {}",'''
+                                    "{}: WARNING: can't stat({}) symbolc link: {}",
+                                    program(),'''
 
 [[mutant]]
 name = "lstat-failure-entered"

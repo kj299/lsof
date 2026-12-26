@@ -31,7 +31,7 @@
   },
   {
     "name": "usage-c-version",
-    "regex": "^lsof \\d+\\.\\d+\\.\\d+$",
+    "regex": "^lsof(?:-as)? \\d+\\.\\d+\\.\\d+$",
     "replacement": "<USAGE>"
   },
   {
@@ -51,7 +51,7 @@
   },
   {
     "name": "usage-rs",
-    "regex": "^Try 'lsof -h' for usage\\.$",
+    "regex": "^Try 'lsof(?:-as)? -h' for usage\\.$",
     "replacement": "<USAGE>"
   },
   {

@@ -12,6 +12,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
 use lsof_core::model::tcp_state_table;
+use lsof_core::program::program;
 use lsof_core::readlink::ReadlinkError;
 use lsof_core::render::fields::{field_is_default, field_known, FIELD_TABLE};
 use lsof_core::render::{Escaper, FileFlags, Format, FsValues, JsonFormat, DEFAULT_OFFSET_DIGITS};
@@ -796,7 +797,7 @@ impl std::fmt::Display for ParseError {
                 out = if first {
                     f.write_str(l)
                 } else {
-                    write!(f, "\nlsof: {l}")
+                    write!(f, "\n{}: {l}", program())
                 };
                 first = false;
             }
@@ -887,7 +888,8 @@ impl Early<'_> {
         let mut out = String::new();
         self.drain(|e| {
             out.clear();
-            out.push_str("lsof: ");
+            out.push_str(program());
+            out.push_str(": ");
             out.push_str(e);
             sink.tell(&out);
             told = true;
@@ -1305,7 +1307,8 @@ fn parse_options<'s>(
                     // `-\xff -a` reports `-a` as a file).
                     early.tell();
                     fs.tell(&format!(
-                        "lsof: illegal option character: {}",
+                        "{}: illegal option character: {}",
+                        program(),
                         shown_bytes(&[b])
                     ));
                     ended = Some(if j + 1 < chars.len() { word } else { word + 1 });
@@ -1849,7 +1852,8 @@ fn parse_options<'s>(
                             if n < TMLIMMIN {
                                 early.tell();
                                 fs.tell(&format!(
-                                    "lsof: WARNING: -S time ({n}) changed to {TMLIMMIN}"
+                                    "{}: WARNING: -S time ({n}) changed to {TMLIMMIN}",
+                                    program()
                                 ));
                                 TMLIMMIN
                             } else {
@@ -2299,7 +2303,7 @@ fn parse_options<'s>(
             // mount's `can't stat()` warning, then the `-e` error.
             early.tell();
             for e in errors.drain(..) {
-                fs.tell(&format!("lsof: {e}"));
+                fs.tell(&format!("{}: {e}", program()));
                 early.told = true;
             }
         }
@@ -2330,7 +2334,7 @@ fn parse_options<'s>(
     // `-u nosuch -X -i` print their first line alone (measured). Main prints
     // what `early` holds.
     if early.told || early.failed || !errors.is_empty() || !early.is_empty() {
-        return Err(errors.join("\nlsof: "));
+        return Err(errors.join(&format!("\n{}: ", program())));
     }
     if reports.any() {
         return Ok(Action::Report(*reports));
@@ -2444,7 +2448,8 @@ pub fn walk_dir(dir: &DirArg, base: &Path, identified: bool, fs: &SafeFs) -> Vec
             Err(e) => {
                 if dir.warn && e.kind() != std::io::ErrorKind::NotFound {
                     fs.tell(&format!(
-                        "lsof: WARNING: can't opendir({}): {}",
+                        "{}: WARNING: can't opendir({}): {}",
+                        program(),
                         shown(&dn),
                         errno_text(&e)
                     ));
@@ -2459,7 +2464,8 @@ pub fn walk_dir(dir: &DirArg, base: &Path, identified: bool, fs: &SafeFs) -> Vec
             if !budget.take(path.as_os_str().len()) {
                 if dir.warn {
                     fs.tell(&format!(
-                        "lsof: WARNING: stopped walking {} after {} entries",
+                        "{}: WARNING: stopped walking {} after {} entries",
+                        program(),
                         shown(base),
                         WALK_ENTRIES - budget.entries
                     ));
@@ -2487,7 +2493,8 @@ pub fn walk_dir(dir: &DirArg, base: &Path, identified: bool, fs: &SafeFs) -> Vec
                 Err(err) if identified => {
                     if dir.warn && err.kind() != std::io::ErrorKind::NotFound {
                         fs.tell(&format!(
-                            "lsof: WARNING: can't lstat({}): {}",
+                            "{}: WARNING: can't lstat({}): {}",
+                            program(),
                             shown(&path),
                             errno_text(&err)
                         ));
@@ -2520,7 +2527,8 @@ pub fn walk_dir(dir: &DirArg, base: &Path, identified: bool, fs: &SafeFs) -> Vec
                             // The C's words, its spelling included.
                             if dir.warn && err.kind() != std::io::ErrorKind::NotFound {
                                 fs.tell(&format!(
-                                    "lsof: WARNING: can't stat({}) symbolc link: {}",
+                                    "{}: WARNING: can't stat({}) symbolc link: {}",
+                                    program(),
                                     shown(&path),
                                     errno_text(&err)
                                 ));

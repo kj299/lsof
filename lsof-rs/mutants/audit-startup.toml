@@ -717,7 +717,7 @@ rule = "the offset warning is said before the mount table is read, where the C's
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
 old = """        if !offsets_known && columns.disregard_offset(warns) {
-            say!("lsof: {}", lsof_cli::args::NO_OFFSET);
+            say!("{}: {}", program(), lsof_cli::args::NO_OFFSET);
         }
         if table.is_none() && needs_table {
             table = Some(read_table(&sel));
@@ -726,7 +726,7 @@ new = """        if table.is_none() && needs_table {
             table = Some(read_table(&sel));
         }
         if !offsets_known && columns.disregard_offset(warns) {
-            say!("lsof: {}", lsof_cli::args::NO_OFFSET);
+            say!("{}: {}", program(), lsof_cli::args::NO_OFFSET);
         }"""
 
 [[mutant]]
@@ -735,14 +735,14 @@ rule = "the flags warning is said once the table is read, back in main() (177)"
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
 old = """        if !offsets_known && columns.disregard_offset(warns) {
-            say!("lsof: {}", lsof_cli::args::NO_OFFSET);
+            say!("{}: {}", program(), lsof_cli::args::NO_OFFSET);
         }
         if table.is_none() && needs_table {"""
 new = """        if !offsets_known && columns.disregard_offset(warns) {
-            say!("lsof: {}", lsof_cli::args::NO_OFFSET);
+            say!("{}: {}", program(), lsof_cli::args::NO_OFFSET);
         }
         if !offsets_known && columns.disregard_flags(sel.file_struct, warns) {
-            say!("lsof: {}", lsof_cli::args::NO_FILE_FLAGS);
+            say!("{}: {}", program(), lsof_cli::args::NO_FILE_FLAGS);
         }
         if table.is_none() && needs_table {"""
 

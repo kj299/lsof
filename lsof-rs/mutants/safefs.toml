@@ -376,12 +376,14 @@ rule = "-S's warning prints whatever -w and -t say (94)"
 file = "crates/lsof-cli/src/args.rs"
 old = '''                                early.tell();
                                 fs.tell(&format!(
-                                    "lsof: WARNING: -S time ({n}) changed to {TMLIMMIN}"
+                                    "{}: WARNING: -S time ({n}) changed to {TMLIMMIN}",
+                                    program()
                                 ));'''
 new = '''                                early.tell();
                                 if !sel.omit_unreadable {
                                     fs.tell(&format!(
-                                        "lsof: WARNING: -S time ({n}) changed to {TMLIMMIN}"
+                                        "{}: WARNING: -S time ({n}) changed to {TMLIMMIN}",
+                                        program()
                                     ));
                                 }'''
 
@@ -506,10 +508,12 @@ rule = "a walk entry whose lstat fails says can't lstat(P) in the C's words, unl
 file = "crates/lsof-cli/src/args.rs"
 old = '''                    if dir.warn && err.kind() != std::io::ErrorKind::NotFound {
                         fs.tell(&format!(
-                            "lsof: WARNING: can't lstat({}): {}",'''
+                            "{}: WARNING: can't lstat({}): {}",
+                            program(),'''
 new = '''                    if false && dir.warn && err.kind() != std::io::ErrorKind::NotFound {
                         fs.tell(&format!(
-                            "lsof: WARNING: can't lstat({}): {}",'''
+                            "{}: WARNING: can't lstat({}): {}",
+                            program(),'''
 
 [[mutant]]
 name = "mount-table-under-the-final-options"

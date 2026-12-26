@@ -140,7 +140,8 @@ fn scan_within(root: &Path, max_dirs: usize, max_devs: usize) -> DevTable {
     while let Some(dir) = stack.pop() {
         if dirs == max_dirs {
             warnings.push(format!(
-                "lsof: WARNING: more than {max_dirs} directories in {}; the rest are not read",
+                "{}: WARNING: more than {max_dirs} directories in {}; the rest are not read",
+                lsof_core::program::program(),
                 esc.bytes(root.as_os_str().as_bytes())
             ));
             break;
@@ -150,7 +151,8 @@ fn scan_within(root: &Path, max_dirs: usize, max_devs: usize) -> DevTable {
             Ok(rd) => rd,
             Err(_) => {
                 warnings.push(format!(
-                    "lsof: WARNING: can't open: {}",
+                    "{}: WARNING: can't open: {}",
+                    lsof_core::program::program(),
                     esc.bytes(dir.as_os_str().as_bytes())
                 ));
                 continue;
@@ -168,7 +170,8 @@ fn scan_within(root: &Path, max_dirs: usize, max_devs: usize) -> DevTable {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(err) => {
                     warnings.push(format!(
-                        "lsof: can't stat {}: {}",
+                        "{}: can't stat {}: {}",
+                        lsof_core::program::program(),
                         esc.bytes(path.as_os_str().as_bytes()),
                         lsof_core::backend::errno_text(&err)
                     ));
@@ -194,7 +197,8 @@ fn scan_within(root: &Path, max_dirs: usize, max_devs: usize) -> DevTable {
     }
     if cut_devs {
         warnings.push(format!(
-            "lsof: WARNING: more than {max_devs} character devices in {}; the rest are not kept",
+            "{}: WARNING: more than {max_devs} character devices in {}; the rest are not kept",
+            lsof_core::program::program(),
             esc.bytes(root.as_os_str().as_bytes())
         ));
     }

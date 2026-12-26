@@ -755,14 +755,16 @@ rule = "assuming dev= is said under -w too (153)"
 [[mutant.edit]]
 file = "crates/lsof-backend-linux/src/mounts.rs"
 old = '''                        fs.tell(&format!(
-                            "lsof: assuming dev={} for {} from {}",
+                            "{}: assuming dev={} for {} from {}",
+                            lsof_core::program::program(),
                             alternate_hex(sb_dev),
                             esc.bytes(dir.as_bytes()),
                             esc.bytes(path.as_bytes())
                         ));'''
 new = '''                        if fs.warns() {
                         fs.tell(&format!(
-                            "lsof: assuming dev={} for {} from {}",
+                            "{}: assuming dev={} for {} from {}",
+                            lsof_core::program::program(),
                             alternate_hex(sb_dev),
                             esc.bytes(dir.as_bytes()),
                             esc.bytes(path.as_bytes())

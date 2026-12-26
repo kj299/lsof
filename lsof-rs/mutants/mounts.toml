@@ -273,7 +273,11 @@ rule = "a source Readlink() gives up on says so, with no second line, unless -w 
 [[mutant.edit]]
 file = "crates/lsof-backend-linux/src/mounts.rs"
 old = '''            if fs.warns() {
-                fs.tell(&format!("lsof: {}", e.message(&esc.bytes(raw.as_bytes()))));
+                fs.tell(&format!(
+                    "{}: {}",
+                    lsof_core::program::program(),
+                    e.message(&esc.bytes(raw.as_bytes()))
+                ));
             }'''
 new = ''''''
 
@@ -405,7 +409,7 @@ rule = "an end-of-parse error found before the -e check is printed before the ta
 file = "crates/lsof-cli/src/args.rs"
 old = '''            early.tell();
             for e in errors.drain(..) {
-                fs.tell(&format!("lsof: {e}"));
+                fs.tell(&format!("{}: {e}", program()));
                 early.told = true;
             }'''
 new = ''''''

@@ -86,7 +86,8 @@ fn open_table(path: &Path) -> Result<std::fs::File, String> {
     use std::os::unix::fs::FileTypeExt;
     let refused = |e: &std::io::Error| {
         format!(
-            "lsof: can't fopen({}, \"r\"): {}",
+            "{}: can't fopen({}, \"r\"): {}",
+            lsof_core::program::program(),
             Escaper::for_host().bytes(path.as_os_str().as_encoded_bytes()),
             lsof_core::errno_text(e)
         )
@@ -259,7 +260,10 @@ pub fn parse_supplement(
         let quoted = esc.bytes(line);
         if line.first() != Some(&b'/') {
             if warn {
-                say(&format!("lsof: {shown} line {ln}: no path: \"{quoted}\""));
+                say(&format!(
+                    "{}: {shown} line {ln}: no path: \"{quoted}\"",
+                    lsof_core::program::program()
+                ));
             }
             err = true;
             continue;
@@ -269,7 +273,10 @@ pub fn parse_supplement(
             .filter(|&at| line.get(at.saturating_add(1)..at.saturating_add(3)) == Some(&b"0x"[..]))
         else {
             if warn {
-                say(&format!("lsof: {shown} line {ln}: no device: \"{quoted}\""));
+                say(&format!(
+                    "{}: {shown} line {ln}: no device: \"{quoted}\"",
+                    lsof_core::program::program()
+                ));
             }
             err = true;
             continue;
@@ -280,7 +287,8 @@ pub fn parse_supplement(
         if hex != digits.len() {
             if warn {
                 say(&format!(
-                    "lsof: {shown} line {ln}: illegal device: \"{quoted}\""
+                    "{}: {shown} line {ln}: illegal device: \"{quoted}\"",
+                    lsof_core::program::program()
                 ));
             }
             err = true;
@@ -294,7 +302,8 @@ pub fn parse_supplement(
             if let Some(&(had, at)) = found.get(path) {
                 if had != dev {
                     say(&format!(
-                        "lsof: {shown} line {ln} path duplicate of {at}: \"{quoted}\""
+                        "{}: {shown} line {ln} path duplicate of {at}: \"{quoted}\"",
+                        lsof_core::program::program()
                     ));
                     err = true;
                 }
@@ -369,15 +378,21 @@ fn supplement_bytes_as(
     // `ACCESSERRFMT`: what `access()` refused, and its reason.
     let access = |e: &std::io::Error| {
         format!(
-            "lsof: WARNING: access {shown}: {}",
+            "{}: WARNING: access {shown}: {}",
+            lsof_core::program::program(),
             lsof_core::errno_text(e)
         )
     };
     // The C's words for an `fopen()` that fails once `access()` has passed
     // (`dmnt.c:192`), whatever the reason.
-    let open =
-        |e: &std::io::Error| format!("lsof: can't open({shown}): {}", lsof_core::errno_text(e));
-    let error = || format!("lsof: error reading {shown}");
+    let open = |e: &std::io::Error| {
+        format!(
+            "{}: can't open({shown}): {}",
+            lsof_core::program::program(),
+            lsof_core::errno_text(e)
+        )
+    };
+    let error = || format!("{}: error reading {shown}", lsof_core::program::program());
     readable(path).map_err(|e| access(&e))?;
     // What the file is, before it is opened: where this fails `fopen()`
     // would, and of the same error.
@@ -526,7 +541,8 @@ pub fn resolve_table(lines: &[MountLine], req: &MountRequest, fs: &SafeFs) -> Mo
                 Err(e) => {
                     if fs.warns() {
                         fs.tell(&format!(
-                            "lsof: {}",
+                            "{}: {}",
+                            lsof_core::program::program(),
                             e.message(&esc.bytes(line.dir.as_bytes()))
                         ));
                         fs.tell(INCOMPLETE);
@@ -561,7 +577,8 @@ pub fn resolve_table(lines: &[MountLine], req: &MountRequest, fs: &SafeFs) -> Mo
                 if let Some(Err(e)) = &failed {
                     if fs.warns() {
                         fs.tell(&format!(
-                            "lsof: WARNING: can't stat() {} file system {}",
+                            "{}: WARNING: can't stat() {} file system {}",
+                            lsof_core::program::program(),
                             esc.bytes(line.fstype.as_bytes()),
                             esc.bytes(dir.as_bytes())
                         ));
@@ -584,7 +601,8 @@ pub fn resolve_table(lines: &[MountLine], req: &MountRequest, fs: &SafeFs) -> Mo
                         }
                         supplied = hit.is_some();
                         fs.tell(&format!(
-                            "lsof: assuming dev={} for {} from {}",
+                            "{}: assuming dev={} for {} from {}",
+                            lsof_core::program::program(),
                             alternate_hex(sb_dev),
                             esc.bytes(dir.as_bytes()),
                             esc.bytes(path.as_bytes())
@@ -683,7 +701,11 @@ fn source(
         }
         Err(e) => {
             if fs.warns() {
-                fs.tell(&format!("lsof: {}", e.message(&esc.bytes(raw.as_bytes()))));
+                fs.tell(&format!(
+                    "{}: {}",
+                    lsof_core::program::program(),
+                    e.message(&esc.bytes(raw.as_bytes()))
+                ));
             }
             (None, false)
         }

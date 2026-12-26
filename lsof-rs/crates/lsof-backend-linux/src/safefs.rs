@@ -1134,7 +1134,7 @@ fn a_fork_fails_too(e: &io::Error) -> bool {
 /// there (DIVERGENCES 175).
 pub(crate) fn no_helper(e: &io::Error, table: impl FnOnce() -> Option<String>) -> String {
     let unread = if a_fork_fails_too(e) { None } else { table() };
-    unread.unwrap_or_else(|| format!("lsof: {}", cannot_start(e)))
+    unread.unwrap_or_else(|| format!("{}: {}", lsof_core::program::program(), cannot_start(e)))
 }
 
 impl Default for Helper {
@@ -1172,9 +1172,10 @@ impl FsCalls for Helper {
         }
         state.untold = false;
         Some(format!(
-            "lsof: WARNING: {} killed helpers still wait on file systems that do not \
+            "{}: WARNING: {} killed helpers still wait on file systems that do not \
              answer; no call is made while they do.\n      \
              Output information may be incomplete.",
+            lsof_core::program::program(),
             self.cap
         ))
     }

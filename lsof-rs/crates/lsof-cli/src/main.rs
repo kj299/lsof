@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use lsof_cli::args::{parse_reporting, read_mount_table, walk_dir, Action, HostChecks, Reports};
+use lsof_core::program::program;
 use lsof_core::readlink::ReadlinkError;
 use lsof_core::render::{fields, json, table, Escaper, Format, TableOpts};
 use lsof_core::safefs::{to_stderr, write_stderr};
@@ -614,30 +615,35 @@ fn strip_verbatim(s: &str) -> String {
     }
 }
 
+/// Where what was asked for starts in a `-V` line that quotes it, `name`
+/// being the program's the line opens with; `None` for a line that does not.
+fn quoted_from(line: &str, name: &str) -> Option<usize> {
+    const QUOTING: [&str; 5] = [
+        ": command not located: ",
+        ": no command found for regex: ",
+        ": no file use located: ",
+        ": no file system use located: ",
+        ": Internet address not located: ",
+    ];
+    const LOGIN: (&str, &str) = (": login name (UID ", ") not located: ");
+    // The name is taken off first: it may hold any of the words.
+    let said = line.strip_prefix(name)?;
+    let words = QUOTING.iter().find(|q| said.starts_with(**q));
+    let words = words.map(|q| q.len()).or_else(|| {
+        let at = said.strip_prefix(LOGIN.0)?.find(LOGIN.1)?;
+        Some(LOGIN.0.len() + at + LOGIN.1.len())
+    })?;
+    Some(name.len() + words)
+}
+
 /// A `-V` line of [`unlocated`] as `main.c` prints it, a stdio call at a
 /// time: where it quotes what was asked for, a `printf()` of the words and
 /// `safestrprt(…, 1)`'s calls (a `putc()` a printable byte, an `fputs()` an
 /// escape, then `putc('\n')`); else one `printf()` of the line.
 fn miss_calls(line: &str, out: &mut lsof_core::render::Calls) {
-    const QUOTING: [&str; 5] = [
-        "lsof: command not located: ",
-        "lsof: no command found for regex: ",
-        "lsof: no file use located: ",
-        "lsof: no file system use located: ",
-        "lsof: Internet address not located: ",
-    ];
-    let words = QUOTING
-        .iter()
-        .find(|q| line.starts_with(**q))
-        .map(|q| q.len())
-        .or_else(|| {
-            line.strip_prefix("lsof: login name (UID ")
-                .and_then(|rest| rest.find(") not located: "))
-                .map(|at| "lsof: login name (UID ".len() + at + ") not located: ".len())
-        });
-    match words.and_then(|n| line.split_at_checked(n)) {
+    match quoted_from(line, program()).and_then(|n| line.split_at_checked(n)) {
         Some((head, arg)) => {
-            out.call(head);
+            out.call(&*lsof_core::carried::bytes(head));
             out.printed(arg);
             out.putc(b'\n');
         }
@@ -677,12 +683,13 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
     // before it (`-c a -c ^ -c b`: `b`, the empty one, `a`).
     for i in (0..=sel.commands.len()).rev() {
         for _ in sel.empty_command_excludes.iter().filter(|&&at| at == i) {
-            miss.push("lsof: command not located: ".to_string());
+            miss.push(format!("{}: command not located: ", program()));
         }
         let Some(at) = i.checked_sub(1) else { continue };
         if let (Some(c), Some(false)) = (sel.commands.get(at), located.commands.get(at)) {
             miss.push(format!(
-                "lsof: command not located: {}",
+                "{}: command not located: {}",
+                program(),
                 esc.bytes(c.as_encoded_bytes())
             ));
         }
@@ -692,7 +699,8 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
     for (r, hit) in sel.command_regexes.iter().zip(&located.command_regexes) {
         if !hit {
             miss.push(format!(
-                "lsof: no command found for regex: {}",
+                "{}: no command found for regex: {}",
+                program(),
                 esc.bytes(r.expression())
             ));
         }
@@ -724,7 +732,8 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
                 "file"
             };
             miss.push(format!(
-                "lsof: no {kind} use located: {}",
+                "{}: no {kind} use located: {}",
+                program(),
                 esc.bytes(display.as_encoded_bytes())
             ));
         }
@@ -749,7 +758,8 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
             .any(|(s, hit)| s.text == text && *hit);
         if !found {
             miss.push(format!(
-                "lsof: Internet address not located: {}",
+                "{}: Internet address not located: {}",
+                program(),
                 esc.text(text)
             ));
         }
@@ -761,7 +771,7 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
     // Internet file at all. `-U` has no such rule, which is why this tests
     // the inet selector alone. See `Selection::locate` for "keeps".
     if sel.inet.bare() && !located.inet_all {
-        miss.push("lsof: no Internet files located".to_string());
+        miss.push(format!("{}: no Internet files located", program()));
     }
     // Each `-s TCP:` state included: `main.c` walks its state TABLE and names
     // every entry still at 1, so the order is the table's (the kernel's
@@ -775,7 +785,11 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
                 .zip(&located.states)
                 .any(|(want, hit)| want == state && !hit);
             if missed {
-                miss.push(format!("lsof: TCP state not located: {}", state.as_str()));
+                miss.push(format!(
+                    "{}: TCP state not located: {}",
+                    program(),
+                    state.as_str()
+                ));
             }
         }
     }
@@ -785,11 +799,11 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
     // `lsof -N -p 1`, which DOES list the pid's files — the `-N` item was
     // still never located.
     if sel.nfs_only && !located.nfs {
-        miss.push("lsof: no NFS files located".to_string());
+        miss.push(format!("{}: no NFS files located", program()));
     }
     for (pid, hit) in sel.pids.iter().zip(&located.pids) {
         if !hit {
-            miss.push(format!("lsof: process ID not located: {pid}"));
+            miss.push(format!("{}: process ID not located: {pid}", program()));
         }
     }
     // `-K` is a search item of its own, after the PIDs as the C reports it
@@ -797,11 +811,14 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
     // So `lsof -K -a -p P` exits 1 on a single-threaded P, which is not a task
     // and has none, and `-K i` asks for nothing to be located (DIVERGENCES 33).
     if sel.tasks == TaskMode::Always && !located.tasks {
-        miss.push("lsof: no tasks located".to_string());
+        miss.push(format!("{}: no tasks located", program()));
     }
     for (pgid, hit) in sel.pgids.iter().zip(&located.pgids) {
         if !hit {
-            miss.push(format!("lsof: process group ID not located: {pgid}"));
+            miss.push(format!(
+                "{}: process group ID not located: {pgid}",
+                program()
+            ));
         }
     }
     // A user given by name is reported by name AND ID, one given by number
@@ -811,18 +828,23 @@ fn unlocated(sel: &Selection, located: &Located, esc: Escaper) -> Vec<String> {
         if !hit {
             miss.push(match &u.login {
                 Some(login) => format!(
-                    "lsof: login name (UID {}) not located: {}",
+                    "{}: login name (UID {}) not located: {}",
+                    program(),
                     u.uid,
                     esc.bytes(login.as_encoded_bytes())
                 ),
-                None => format!("lsof: user ID not located: {}", u.uid),
+                None => format!("{}: user ID not located: {}", program(), u.uid),
             });
         }
     }
     // Where users are matched by name (Windows) there is no ID to report.
     for (u, hit) in sel.users.iter().zip(&located.users) {
         if !hit {
-            miss.push(format!("lsof: login name not located: {}", esc.text(u)));
+            miss.push(format!(
+                "{}: login name not located: {}",
+                program(),
+                esc.text(u)
+            ));
         }
     }
     miss
@@ -927,6 +949,13 @@ fn main() {
         lsof_core::set_ctype(Box::new(LibcCtype(locale)));
     }
 
+    // The name every message opens with is the one lsof was started by, as
+    // the C's `Pn` (`main.c:157-161`, DIVERGENCES 188). The helper above
+    // says nothing by it.
+    if let Some(argv0) = std::env::args_os().next() {
+        lsof_core::program::set(&argv0);
+    }
+
     // `args_os`, not `args`: `std::env::args()` PANICS on an argument that is
     // not UTF-8, and a Linux file name may hold any byte but `/` and NUL —
     // `lsof /tmp/$'\xff'` exited 101 with a panic message. A path is read
@@ -1019,7 +1048,7 @@ fn main() {
             // escapes it with `safestrprt()` where it does. An error the C
             // makes in silence under `-w` or `-t` comes back empty: the run
             // still ends, with the usage hint alone.
-            e.each_line(|line| say!("lsof: {line}"));
+            e.each_line(|line| say!("{}: {line}", program()));
             // An error the C's `Error()` ends the run at, at once: no usage,
             // whatever `-h` asked for (`-d foo -h`, measured).
             if e.is_fatal() {
@@ -1032,7 +1061,7 @@ fn main() {
             // measured). lsof-rs's help stands for the C's usage line and
             // help, the hint for its usage line and pointer.
             if !reports.help {
-                say!("Try 'lsof -h' for usage.");
+                say!("Try '{} -h' for usage.", program());
             }
             if reports.help || reports.field_help {
                 report(reports);
@@ -1102,7 +1131,7 @@ fn main() {
             // USER and FD. Guessing produces silently misaligned output on
             // exactly the hosts that use the option. A loud refusal is the
             // honest failure; DIVERGENCES records it.
-            say!("lsof: -Z (SELinux context) is not implemented");
+            say!("{}: -Z (SELinux context) is not implemented", program());
             lsof_cli::stdio::exit(1);
         }
         // The mount table, which lsof reads once and only on a run that needs
@@ -1142,7 +1171,11 @@ fn main() {
                 Err(e) => {
                     // A warning: `-w` mutes it, `-Q` does not.
                     if !sel.omit_unreadable {
-                        say!("lsof: {}", e.message(&esc.bytes(typed.as_encoded_bytes())));
+                        say!(
+                            "{}: {}",
+                            program(),
+                            e.message(&esc.bytes(typed.as_encoded_bytes()))
+                        );
                     }
                     dropped_an_argument = true;
                     continue;
@@ -1190,7 +1223,8 @@ fn main() {
                 // it did not choose.
                 if !sel.quiet {
                     say!(
-                        "lsof: not a file system: {}",
+                        "{}: not a file system: {}",
+                        program(),
                         esc.bytes(typed.as_encoded_bytes())
                     );
                 }
@@ -1255,7 +1289,8 @@ fn main() {
                     // error on /proc/PID/fd/pipe:[N]`. `-w` does not mute it.
                     if !sel.quiet {
                         say!(
-                            "lsof: status error on {}: {}",
+                            "{}: status error on {}: {}",
+                            program(),
                             esc.bytes(path.as_encoded_bytes()),
                             errno_text(&e)
                         );
@@ -1285,7 +1320,7 @@ fn main() {
         let offsets_known = env.backend.reports_offsets();
         let warns = !sel.omit_unreadable;
         if !offsets_known && columns.disregard_offset(warns) {
-            say!("lsof: {}", lsof_cli::args::NO_OFFSET);
+            say!("{}: {}", program(), lsof_cli::args::NO_OFFSET);
         }
         if table.is_none() && needs_table {
             table = Some(read_table(&sel));
@@ -1297,7 +1332,7 @@ fn main() {
                 j.file_flags = lsof_core::render::FileFlags::Off;
             }
             if said {
-                say!("lsof: {}", lsof_cli::args::NO_FILE_FLAGS);
+                say!("{}: {}", program(), lsof_cli::args::NO_FILE_FLAGS);
             }
         }
         // `+m`: the C reads its table (and prints each mount as it records
@@ -1345,13 +1380,14 @@ fn main() {
 
     let _ = env.elevated; // read on all platforms; used for the hint on Windows.
     if let Some(note) = &env.note {
-        say!("lsof: {note}");
+        say!("{}: {note}", program());
     }
 
     #[cfg(windows)]
     if wants_privilege_hint(env.elevated, &selection, &format) {
         say!(
-            "lsof: showing your accessible processes; re-run as Administrator for a system-wide view"
+            "{}: showing your accessible processes; re-run as Administrator for a system-wide view",
+            program()
         );
     }
 
@@ -1384,7 +1420,7 @@ fn main() {
             // Said already, in the C's words.
             Err(lsof_core::BackendError::Reported) => lsof_cli::stdio::exit(1),
             Err(e) => {
-                say!("lsof: {e}");
+                say!("{}: {e}", program());
                 lsof_cli::stdio::exit(1);
             }
         };
@@ -1431,7 +1467,7 @@ fn main() {
                         let _ = lsof_cli::stdio::Stdout.write_all(&call);
                     }
                 }
-                say!("lsof: can't stat(/etc/passwd): {}", errno_text(&e));
+                say!("{}: can't stat(/etc/passwd): {}", program(), errno_text(&e));
                 lsof_cli::stdio::exit(1);
             }
         }
@@ -1461,7 +1497,7 @@ fn main() {
             (&names, name_service.as_ref()),
             &mut |p| {
                 printuid(p, backend, &selection, &mut |uid| {
-                    say!("lsof: no pwd entry for UID {uid}");
+                    say!("{}: no pwd entry for UID {uid}", program());
                 })
             },
         );
@@ -2128,6 +2164,28 @@ mod tests {
             calls,
             [pid.as_bytes(), b"c", b"s", b"l", b"e", b"e", b"p", b"\0"]
         );
+    }
+
+    /// A `-V` line is one `printf()` of its words, then the name's bytes, one
+    /// call each: they part after the words, whatever the program is called.
+    #[test]
+    fn a_v_line_parts_after_its_words_whatever_the_name() {
+        for name in ["lsof", "", "l", "x: command not located: y"] {
+            for words in [
+                ": command not located: ",
+                ": no command found for regex: ",
+                ": no file use located: ",
+                ": no file system use located: ",
+                ": Internet address not located: ",
+                ": login name (UID 7) not located: ",
+            ] {
+                let line = format!("{name}{words}a: command not located: b");
+                let at = super::quoted_from(&line, name).expect("it quotes");
+                assert_eq!(line.split_at(at).1, "a: command not located: b", "{line}");
+            }
+            let line = format!("{name}: no Internet files located");
+            assert_eq!(super::quoted_from(&line, name), None);
+        }
     }
 
     /// Parse argv exactly as `main` does and hand back the hint inputs.
