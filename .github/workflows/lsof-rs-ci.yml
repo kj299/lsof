@@ -88,6 +88,9 @@ on:
       - 'Makefile.am'
       - 'version'
       - 'version.in'
+  # The human button (porting-kit LESSONS #14). Work merged while Actions are
+  # off gets no run later: neither trigger above fires until the next change.
+  workflow_dispatch:
 
 permissions:
   contents: read
