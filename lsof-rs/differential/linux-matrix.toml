@@ -64,6 +64,18 @@ name = "files-fields-Ffn-hostile-name"
 args = ["-n", "-P", "-a", "-Ffn", "-d", "4", "-p", "{A}"]
 
 [[case]]
+# The locale decides (DIVERGENCES 187): under `C` the é is `\xc3\xa9` too.
+name = "files-fd-4-hostile-name-locale-c"
+args = ["-n", "-P", "-a", "-d", "4", "-p", "{A}"]
+env = { LC_ALL = "C" }
+
+[[case]]
+# A locale that is not there is the "C" one.
+name = "files-fields-Ffn-hostile-name-locale-unknown"
+args = ["-n", "-P", "-a", "-Ffn", "-d", "4", "-p", "{A}"]
+env = { LC_ALL = "no_SUCH.locale" }
+
+[[case]]
 # `-H` (DIVERGENCES: the option was waived as a "legacy headers toggle" and is
 # in fact human-readable sizes). fds 7/8/9 are sparse files of 1023, 1048575
 # and 25847420 bytes: the sub-1KiB branch, the suffix-before-rounding rule that
@@ -542,8 +554,8 @@ args = ["-n", "-P", "-V", "{YGONELINK}"]
 
 [[case]]
 # Fixture X's socket is bound at a path that is not UTF-8; sock-link is an
-# ASCII symlink to it. PID and fd only, because the NAME is a recorded display
-# difference (U+FFFD for `\xff`); which socket is found is not. The fd tells
+# ASCII symlink to it. PID and fd only, as which socket is found is what this
+# asks (its NAME is compared by `nonutf8-names-in-fields`). The fd tells
 # it from X's other socket, bound at that NAME's spelling: `-t` could not,
 # since the same process holds both.
 name = "path-unix-socket-whose-path-is-not-utf8"
@@ -581,7 +593,7 @@ args = ["-n", "-P", "-V", "-a", "-p", "{Y}", "-d", "0", "{YSOCK}"]
 
 [[case]]
 # X's second socket is bound at `sock` + U+FFFD (valid UTF-8); its first, at
-# `sock\xff`, is shown with U+FFFD as well. Only the second is that path.
+# `sock\xff`, was once shown with U+FFFD as well. Only the second is that path.
 name = "path-unix-socket-not-found-for-another-by-its-shown-name"
 args = ["-n", "-P", "-F", "pfn", "{XSOCKREPL}"]
 
@@ -2342,8 +2354,8 @@ args = ["-t", "-K", "-a", "-p", "{Z}"]
 # ----------------------------------------------- bytes that are not UTF-8
 # Fixture X names itself, binds a unix socket and maps a file with bytes that
 # are not UTF-8. Each hid something from lsof-rs, which dropped a whole kernel
-# table when one byte in it failed to decode. These compare what does not
-# depend on how the byte is shown (the C `\xff`, lsof-rs U+FFFD -- ledgered).
+# table when one byte in it failed to decode. The last two compare how the
+# byte is shown, `\xff` since 2026-12-26 (it was U+FFFD, 93).
 
 [[case]]
 # lsof-rs said the process did not exist.
@@ -2358,9 +2370,17 @@ args = ["-n", "-P", "-a", "-p", "{B}", "-U"]
 
 [[case]]
 # X's mapped file made its `maps` undecodable, and every `mem` row went.
-# Fields without the name, which is where the display differs.
 name = "nonutf8-mapped-file-keeps-the-mem-rows"
 args = ["-n", "-P", "-a", "-p", "{X}", "-d", "mem", "-Ffi"]
+
+[[case]]
+name = "nonutf8-names-in-fields"
+args = ["-n", "-P", "-a", "-p", "{X}", "-Fcfn"]
+
+[[case]]
+name = "nonutf8-names-in-fields-locale-c"
+args = ["-n", "-P", "-a", "-p", "{X}", "-Fcfn"]
+env = { LC_ALL = "C" }
 
 [[case]]
 # Fixture T maps `tab<TAB>here`. The C ends a maps path at the TAB and reads
@@ -5748,8 +5768,7 @@ with_stderr = true
 # Fixture X holds `map\xfe` open and mapped; a path, a `+d` entry and a
 # missing path that are not UTF-8 are paths like any other, as bytes. lsof-rs
 # had refused the whole command line: `an argument is not valid UTF-8`.
-# `-F pf`: which rows, not how a byte is shown (the C `\xfe`, lsof-rs U+FFFD
-# in a NAME read from the kernel).
+# `-F pf`: which rows; how the byte is shown is `nonutf8-names-in-fields`'s.
 
 [[case]]
 name = "nonutf8-path-argument-is-a-path"
@@ -5759,6 +5778,12 @@ args = ["-F", "pf", "-a", "-p", "{X}", "{XMAP}"]
 name = "nonutf8-path-argument-dash-V"
 args = ["-V", "-F", "pf", "-a", "-p", "{X}", "{XMAP}", "{XNOPE}"]
 with_stderr = true
+
+[[case]]
+name = "nonutf8-path-argument-named-locale-c"
+args = ["-V", "-F", "pfn", "-a", "-p", "{X}", "{XMAP}", "{XNOPE}"]
+with_stderr = true
+env = { LC_ALL = "C" }
 
 [[case]]
 name = "nonutf8-plus-d-finds-its-entries"

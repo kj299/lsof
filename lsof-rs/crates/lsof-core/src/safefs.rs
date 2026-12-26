@@ -566,10 +566,13 @@ pub fn exit(code: i32) -> ! {
 /// any other failure where it was ignored or blocked, as the C ignores it
 /// (DIVERGENCES 36). Off Unix, where there is no `SIGPIPE`, a reader gone
 /// ends the run with 141, the status a shell shows for the signal. Every
-/// warning and the help go through here.
+/// warning and the help go through here. The bytes `text` carries are what
+/// is written ([`crate::carried`]).
 pub fn write_stderr(text: &str) {
     use std::io::Write as _;
-    let written = std::io::stderr().lock().write_all(text.as_bytes());
+    let written = std::io::stderr()
+        .lock()
+        .write_all(&crate::carried::bytes(text));
     if let Err(e) = written {
         if !cfg!(unix) && e.kind() == io::ErrorKind::BrokenPipe {
             std::process::exit(141);

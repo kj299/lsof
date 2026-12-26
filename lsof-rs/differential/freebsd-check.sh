@@ -413,7 +413,7 @@ EOF
         # Rows 140, 183: a command that is not UTF-8, by its bytes: sleep,
         # copied under the name z\377\376, for these runs alone, in -F: its
         # table row has the C's undersized COMMAND column (ledger
-        # hostile-comm-utf8-table) and its path a NAME of U+FFFD (93).
+        # hostile-comm-utf8-table).
         zname=$(printf 'z\377\376')
         if cp /bin/sleep "$work/$zname" 2>/dev/null; then
             "$work/$zname" 600 < /dev/null & Z=$!

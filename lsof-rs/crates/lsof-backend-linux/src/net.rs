@@ -22,6 +22,7 @@
 //! the owner's own `/proc/<pid>/net` instead, which named only families
 //! with a table.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::Path;
@@ -65,7 +66,7 @@ pub struct SocketEntry {
 pub struct SocketTable {
     by_inode: HashMap<u64, SocketEntry>,
     /// The bound path's own bytes, by inode, for each AF_UNIX socket whose
-    /// path is not UTF-8: `SocketEntry::path` then shows U+FFFD for each stray
+    /// path is not UTF-8: `SocketEntry::path` then carries each stray
     /// byte, which names no file, and a `stat` of the socket file there needs
     /// the real name (DIVERGENCES 60). Rare, so kept beside the entries.
     raw_paths: HashMap<u64, Box<[u8]>>,
@@ -504,14 +505,13 @@ impl SocketTable {
     /// must never panic, and fuzzed (`proc_net`), because the raw path is
     /// reached only from here.
     pub fn parse_unix_bytes(&mut self, bytes: Vec<u8>) {
-        match String::from_utf8(bytes) {
-            Ok(text) => self.parse_unix(&text),
-            // A stray byte costs that byte's display, never the table (see
-            // `text::read_lossy`), and the path keeps its bytes for a `stat`.
-            Err(e) => {
-                let raw = e.into_bytes();
-                self.parse_unix(&String::from_utf8_lossy(&raw));
-                self.keep_raw_unix_paths(&raw);
+        match lsof_core::carried::carry(&bytes) {
+            Cow::Borrowed(text) => self.parse_unix(text),
+            // A stray byte is carried to the display, and the path keeps its
+            // bytes for a `stat`.
+            Cow::Owned(text) => {
+                self.parse_unix(&text);
+                self.keep_raw_unix_paths(&bytes);
             }
         }
     }
@@ -523,10 +523,9 @@ impl SocketTable {
     /// place.
     fn keep_raw_unix_paths(&mut self, raw: &[u8]) {
         for line in raw.split(|&b| b == b'\n').skip(1) {
-            if std::str::from_utf8(line).is_ok() {
+            let Cow::Owned(shown) = lsof_core::carried::carry(line) else {
                 continue;
-            }
-            let shown = String::from_utf8_lossy(line);
+            };
             let f = fields_with_rest(&shown, UNIX_PATH + 1);
             let (Some(inode), Some(path)) = (
                 f.get(UNIX_INODE).and_then(|s| s.parse::<u64>().ok()),
@@ -870,7 +869,7 @@ fn is_socket_link(text: &[u8], inode: u64) -> bool {
 
 /// The protocol name `get` reads into a [`SOCKPROTONAME_MAX`]-byte buffer,
 /// which it fills as `getxattr(2)` does and says how many bytes it wrote:
-/// what precedes the first NUL, decoded lossily (the kernel chooses it, and
+/// what precedes the first NUL, its bytes carried (the kernel chooses it, and
 /// NAME escaping prints it). `None` when `get` fails (`ERANGE` for a buffer
 /// too small, `ENODATA`, …) or claims more than the buffer.
 fn read_proto_name(get: impl FnOnce(&mut [u8]) -> Option<usize>) -> Option<String> {
@@ -878,7 +877,7 @@ fn read_proto_name(get: impl FnOnce(&mut [u8]) -> Option<usize>) -> Option<Strin
     let len = get(&mut value[..])?;
     let value = value.get(..len)?;
     let name = value.split(|&b| b == 0).next().unwrap_or_default();
-    Some(String::from_utf8_lossy(name).into_owned())
+    Some(lsof_core::carried::carry(name).into_owned())
 }
 
 /// Room for a `system.sockprotoname` value: the kernel's `struct proto` names
@@ -1530,7 +1529,7 @@ mod tests {
 
     #[test]
     fn a_unix_path_that_is_not_utf8_keeps_its_bytes_for_the_stat() {
-        // DIVERGENCES 60: the path is shown with U+FFFD, which names no file,
+        // DIVERGENCES 60: the path carries its byte as U+10FFFF, which names no file,
         // so a `stat` of the socket file there needs the path's own bytes.
         let raw = b"Num RefCount Protocol Flags Type St Inode Path\n\
 0000: 00000002 00000000 00010000 0001 01 184 /tmp/s\xffock\n\
@@ -1542,7 +1541,7 @@ mod tests {
         t.load_unix(path.to_str().unwrap());
         let _ = std::fs::remove_file(&path);
         let odd = t.get(184).unwrap();
-        assert_eq!(odd.path.as_deref(), Some("/tmp/s\u{FFFD}ock"));
+        assert_eq!(odd.path.as_deref(), Some("/tmp/s\u{10FFFF}ock"));
         assert_eq!(t.raw_path(184), Some(&b"/tmp/s\xffock"[..]));
         // A path that is UTF-8 keeps nothing extra.
         assert!(t.get(185).is_some());
@@ -1741,7 +1740,7 @@ mod tests {
         assert!(
             e.path
                 .as_deref()
-                .is_some_and(|p| p.ends_with("sock\u{FFFD}")),
+                .is_some_and(|p| p.ends_with("sock\u{10FFFF}")),
             "its path keeps everything but the undecodable byte: {:?}",
             e.path
         );
@@ -1928,14 +1927,14 @@ sk               RefCnt Type Proto  Iface R Rmem   User   Inode
         );
         assert_eq!(read_proto_name(|_: &mut [u8]| None), None);
         assert_eq!(read_proto_name(|b: &mut [u8]| Some(b.len() + 1)), None);
-        // Not UTF-8: decoded lossily, never refused.
+        // Not UTF-8: its byte carried, never refused.
         assert_eq!(
             read_proto_name(|b: &mut [u8]| {
                 b[..2].copy_from_slice(b"\xff\0");
                 Some(2)
             })
             .as_deref(),
-            Some("\u{fffd}")
+            Some("\u{10ffff}")
         );
     }
 

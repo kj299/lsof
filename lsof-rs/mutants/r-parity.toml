@@ -461,28 +461,33 @@ name = "escape-multibyte-one-call"
 rule = "an escaped multibyte character is an fputs() a byte (36, the review)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/escape.rs"
-old = '''    for &b in bytes {
-        let mut e = String::with_capacity(4);
-        push_hex(&mut e, b);
-        out.call(e);
-    }
-}'''
-new = '''    let mut e = String::new();
-    for &b in bytes {
-        push_hex(&mut e, b);
-    }
-    out.call(e);
-}'''
+old = '''        walk(b, ctype(), Mode::Text, self.backslash, |unit| {
+            unit.call(out);
+            true
+        });'''
+new = '''        let mut run: Vec<u8> = Vec::new();
+        walk(b, ctype(), Mode::Text, self.backslash, |unit| {
+            if matches!(unit, Unit::Escaped(0x80..)) {
+                unit.push(&mut run);
+                return true;
+            }
+            if !run.is_empty() {
+                out.call(std::mem::take(&mut run));
+            }
+            unit.call(out);
+            true
+        });
+        if !run.is_empty() {
+            out.call(run);
+        }'''
 
 [[mutant]]
 name = "escape-printable-one-call"
 rule = "a printed character is a putc() a byte (36, the review)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/escape.rs"
-old = '''    if escaped_width(c, mode, backslash) == 1 {
-        out.each_byte(bytes);'''
-new = '''    if escaped_width(c, mode, backslash) == 1 {
-        out.call(bytes);'''
+old = '''            Unit::Raw(b) => out.each_byte(b),'''
+new = '''            Unit::Raw(b) => out.call(b),'''
 
 [[mutant]]
 name = "fields-size-one-call"

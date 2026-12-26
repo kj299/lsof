@@ -44,6 +44,18 @@ use lsof_backend_windows::WindowsBackend;
 #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
 use lsof_core::mock::MockBackend;
 
+/// The C library's locale, as the core's escaper asks it.
+struct LibcCtype(lsof_ctype::Locale);
+
+impl lsof_core::Ctype for LibcCtype {
+    fn step(&self, text: &[u8]) -> (usize, bool) {
+        self.0.step(text)
+    }
+    fn byte_prints(&self, b: u8) -> bool {
+        self.0.byte_prints(b)
+    }
+}
+
 /// The resolved runtime environment: a backend plus context for messaging.
 struct Env {
     backend: Box<dyn Backend>,
@@ -629,7 +641,7 @@ fn miss_calls(line: &str, out: &mut lsof_core::render::Calls) {
             out.printed(arg);
             out.putc(b'\n');
         }
-        None => out.call(format!("{line}\n")),
+        None => out.call([&*lsof_core::carried::bytes(line), b"\n"].concat()),
     }
 }
 
@@ -907,6 +919,13 @@ fn main() {
     // helper that cannot start) ends it through `lsof_core::safefs::exit`,
     // which flushes stdout first, as the C's `exit()` does.
     lsof_core::safefs::set_exit_flush(lsof_cli::stdio::flush);
+
+    // The C's `setlocale(LC_CTYPE, "")` (`main.c:190`): from here on what is
+    // printed raw and what is escaped is the environment's locale's to say
+    // (DIVERGENCES 187). Off Linux and FreeBSD the core keeps its own rule.
+    if let Some(locale) = lsof_ctype::Locale::from_environment() {
+        lsof_core::set_ctype(Box::new(LibcCtype(locale)));
+    }
 
     // `args_os`, not `args`: `std::env::args()` PANICS on an argument that is
     // not UTF-8, and a Linux file name may hold any byte but `/` and NUL —

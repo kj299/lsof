@@ -1,0 +1,21 @@
+[package]
+name = "lsof-ctype"
+description = "The one place lsof-rs asks the C library about a character: which bytes make one in the locale the environment names, and whether it is printable, so that NAME, COMMAND and the messages are escaped under every LC_CTYPE as the C lsof's mblen(), mbtowc(), iswprint() and isprint() have them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+# libc, for `newlocale()`, `uselocale()` and `isprint()`: std has no locale.
+# The same crate and version lsof-sigpipe and lsof-getpw take, already in the
+# lock file: MIT OR Apache-2.0, no default features, pinned exactly. Only
+# Linux and FreeBSD link it; elsewhere, and under miri, which cannot call C,
+# this crate asks nothing and says so (`None`), and its caller keeps its own
+# rule for UTF-8. No other crate is added (DIVERGENCES 187).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+libc = { version = "=0.2.190", default-features = false }
+
+[lints]
+workspace = true

@@ -548,17 +548,13 @@ name = "command-cut-by-whole-characters"
 rule = "each byte that is not ASCII is an escape of its own, four wide (158)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/escape.rs"
-old = '''            let w = if byte.is_ascii() {
-                escaped_width(char::from(byte), Mode::Command, self.backslash)
-            } else {
-                4
-            };'''
-new = '''            let w = if byte.is_ascii() {
-                escaped_width(char::from(byte), Mode::Command, self.backslash)
-            } else if byte & 0xc0 == 0x80 {
-                0
-            } else {
-                4 * (byte.leading_ones().max(1) as usize)
+old = '''        walk(b, ctype(), Mode::Command, self.backslash, |unit| {
+            let w = unit.width();'''
+new = '''        walk(b, ctype(), Mode::Command, self.backslash, |unit| {
+            let w = match unit {
+                Unit::Escaped(b) if b & 0xc0 == 0x80 => 0,
+                Unit::Escaped(b) if b >= 0x80 => 4 * (b.leading_ones() as usize),
+                _ => unit.width(),
             };'''
 
 [[mutant]]
@@ -567,15 +563,11 @@ rule = "the walk ends at the first unit that does not fit (158)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/escape.rs"
 old = '''            if used + w > width {
-                break;
-            }
-            used += w;
-            put(byte);'''
+                return false;
+            }'''
 new = '''            if used + w > width {
-                continue;
-            }
-            used += w;
-            put(byte);'''
+                return true;
+            }'''
 
 [[mutant]]
 name = "command-cut-one-column-early"
@@ -583,15 +575,11 @@ rule = "a unit that fits exactly is printed (158)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/escape.rs"
 old = '''            if used + w > width {
-                break;
-            }
-            used += w;
-            put(byte);'''
+                return false;
+            }'''
 new = '''            if used + w >= width {
-                break;
-            }
-            used += w;
-            put(byte);'''
+                return false;
+            }'''
 
 # ------------------ 165: under -E a `-c ^` still stops the command selection
 

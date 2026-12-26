@@ -31,6 +31,7 @@
 //! emits these in maps order (ascending address), so the dedup below preserves
 //! first-seen order rather than sorting.
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::num::NonZeroU32;
 use std::os::unix::ffi::OsStrExt;
@@ -54,7 +55,7 @@ pub struct Mapping {
     pub dev: u64,
     pub inode: u64,
     /// The mapped path, with any ` (deleted)` marker removed — decoded for
-    /// display, with U+FFFD for any byte sequence that is not UTF-8.
+    /// display, any byte that is not UTF-8 carried ([`lsof_core::carried`]).
     pub path: String,
     /// The kernel appended ` (deleted)`: the file is unlinked but still mapped.
     pub deleted: bool,
@@ -149,12 +150,9 @@ pub fn parse_maps_bytes(data: &[u8]) -> Vec<Mapping> {
             continue;
         }
         seen.push((dev, inode));
-        let (path, raw_path) = match std::str::from_utf8(path) {
-            Ok(p) => (p.to_string(), None),
-            Err(_) => (
-                String::from_utf8_lossy(path).into_owned(),
-                Some(path.to_vec()),
-            ),
+        let (path, raw_path) = match lsof_core::carried::carry(path) {
+            Cow::Borrowed(p) => (p.to_string(), None),
+            Cow::Owned(carried) => (carried, Some(path.to_vec())),
         };
         out.push(Mapping {
             device: format!("{maj},{min}"),

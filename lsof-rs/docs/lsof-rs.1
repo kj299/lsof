@@ -255,6 +255,21 @@ in the source tree records every known difference, these and those that
 arise only from the C's undefined behaviour or its defects.
 .SH ENVIRONMENT
 .TP
+.B LC_ALL, LC_CTYPE, LANG
+The first that is set names the locale, as for the C: a character of a
+name that the locale does not print is escaped, \fB\ex\fINN\fR for each
+of its bytes, so under
+.B LC_ALL=C
+everything past ASCII is.
+No locale, or one that is not installed, is the C locale.
+.BR \-c 's
+regular expressions are read as UTF\-8 whatever the locale, and
+.B \-J
+and
+.B \-j
+always write UTF\-8, U+FFFD for a byte that is no character.
+On Windows these are not read.
+.TP
 .B TZ, TZDIR
 The zone of
 .BR \-r 's

@@ -20,7 +20,7 @@ pub mod table;
 use crate::model::{AccessMode, FileType, OpenFile, Protocol, SocketInfo};
 use crate::selection::TcpInfoFlags;
 
-pub use escape::Escaper;
+pub use escape::{set_ctype, Ctype, Escaper};
 pub use fflags::{FileFlags, FsShow, FsValues};
 pub use table::TableOpts;
 
@@ -75,8 +75,10 @@ impl Calls {
     /// every other byte one `putc()`. (Text lsof-rs escaped itself is cut by
     /// the escaper, which knows where a `^` is text; this is for an
     /// addition kept already printed.)
+    ///
+    /// `s` may carry bytes that are not UTF-8 ([`crate::carried`]).
     pub fn printed(&mut self, s: &str) {
-        let b = s.as_bytes();
+        let b = &*crate::carried::bytes(s);
         let mut i = 0usize;
         while let Some(&c) = b.get(i) {
             let n = match (c, b.get(i + 1)) {

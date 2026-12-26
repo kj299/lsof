@@ -52,10 +52,10 @@ impl NameService for NoNames {
     fn for_each_service(&mut self, _: &mut crate::netnames::ServiceVisitor<'_>) {}
 }
 
-/// Text for a name that need not be UTF-8: a byte that is no character is
-/// U+FFFD, as everywhere in NAME (DIVERGENCES 93).
+/// Text for a name that need not be UTF-8, its bytes carried
+/// ([`crate::carried`]), as everywhere in NAME (DIVERGENCES 93).
 fn text(name: &[u8]) -> String {
-    String::from_utf8_lossy(name).into_owned()
+    crate::carried::carry(name).into_owned()
 }
 
 /// The C's `inet_ntop(AF_INET6, …)` (glibc's `inet_ntop6()`): the longest

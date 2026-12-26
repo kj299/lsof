@@ -1,0 +1,124 @@
+# Mutants for the locale's escaping (2026-12-26): DIVERGENCES 187 (what is
+# escaped is what the environment's locale does not print, asked of the C
+# library through lsof-ctype) and 93 (a NAME that is not UTF-8 is printed by
+# its bytes). One per rule. The kill table is this file, run:
+#
+#   cd lsof-rs && python3 ../porting-kit/harnesses/port-mutation/mutate_port.py --first-kill mutants/locale.toml
+#
+# Not mutated, and why: the restoring of the thread's locale (`Restore`):
+# nothing else in lsof-rs asks the C library a question the locale answers,
+# so no output can show it; and `checked()`'s bound, which no C library
+# fails (its own unit test holds it).
+
+[run]
+dir = ".."
+build = [["cargo", "build", "-p", "lsof-cli"]]
+
+[[run.gate]]
+name = "unit"
+cmd = ["cargo", "test", "-p", "lsof-ctype", "-p", "lsof-core", "--lib"]
+timeout = 1200
+
+[[run.gate]]
+name = "locale"
+cmd = ["cargo", "test", "-p", "lsof-cli", "--test", "locale"]
+timeout = 1200
+
+[[mutant]]
+name = "locale-never-registered"
+rule = "the environment's locale decides what is escaped (187)"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/main.rs"
+old = '''        lsof_core::set_ctype(Box::new(LibcCtype(locale)));'''
+new = '''        let _ = Box::new(LibcCtype(locale));'''
+
+[[mutant]]
+name = "locale-that-is-not-there-is-utf8"
+rule = "an environment that names no locale is the C one (187)"
+[[mutant.edit]]
+file = "crates/lsof-ctype/src/lib.rs"
+old = '''                .or_else(|| sys::Locale::named(c"C"))'''
+new = '''                .or_else(|| sys::Locale::named(c"C.UTF-8"))'''
+
+[[mutant]]
+name = "wide-characters-all-printed"
+rule = "a character iswprint() rejects is escaped (187)"
+[[mutant.edit]]
+file = "crates/lsof-ctype/src/lib.rs"
+old = '''                Some((len, unsafe { iswprint(wc as Wint) != 0 }))'''
+new = '''                Some((len, unsafe { iswprint(wc as Wint) != 0 } || wc > 0xff))'''
+
+[[mutant]]
+name = "high-bytes-never-printed"
+rule = "a byte isprint() passes is raw, in NAME and COMMAND (187)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''            _ if mode == Mode::Command => (1, ctype.byte_prints(first)),'''
+new = '''            _ if mode == Mode::Command => (1, false),'''
+
+[[mutant]]
+name = "command-reads-characters"
+rule = "COMMAND is walked by bytes: safestrprtn() has no multibyte path (158, 187)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''            _ if mode == Mode::Command => (1, ctype.byte_prints(first)),'''
+new = ''''''
+
+[[mutant]]
+name = "control-in-a-character-raw"
+rule = "a character holding an ASCII control byte is never raw, whatever the locale says (187)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''        if prints && !unit.iter().any(u8::is_ascii_control) {'''
+new = '''        if prints {'''
+
+[[mutant]]
+name = "length-not-checked"
+rule = "a length of no bytes, or past the text, is one byte escaped (187)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''                (len, prints) if (1..=rest.len()).contains(&len) => (len, prints),
+                _ => (1, false),'''
+new = '''                (len, prints) => (len.clamp(1, rest.len()), prints),'''
+
+[[mutant]]
+name = "carriers-own-characters-not-carried"
+rule = "no name is carried as another's bytes (187)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/carried.rs"
+old = '''        if !b.contains(&LEAD) || !s.chars().any(|c| carried_by(c).is_some()) {
+            return Cow::Borrowed(s);
+        }'''
+new = '''        return Cow::Borrowed(s);'''
+
+[[mutant]]
+name = "stderr-writes-the-carriers"
+rule = "a message's bytes are written as they are (187)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/safefs.rs"
+old = '''        .write_all(&crate::carried::bytes(text));'''
+new = '''        .write_all(text.as_bytes());'''
+
+[[mutant]]
+name = "calls-write-the-carriers"
+rule = "a printed name's bytes are written as they are (187)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''            Unit::Raw(b) => out.each_byte(b),'''
+new = '''            Unit::Raw(b) => out.each_byte(crate::carried::carry(b).as_bytes()),'''
+
+[[mutant]]
+name = "json-writes-the-carriers"
+rule = "a byte that is no character is U+FFFD in JSON (93)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/json.rs"
+old = '''            m.str("name", &crate::model::name_text(n));'''
+new = '''            m.str("name", n);'''
+
+[[mutant]]
+name = "linux-name-lossy"
+rule = "a NAME is the link's bytes (93)"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/files.rs"
+old = '''    let name = lsof_core::carried::carry(target.as_os_str().as_bytes()).into_owned();'''
+new = '''    let name = target.to_string_lossy().into_owned();'''

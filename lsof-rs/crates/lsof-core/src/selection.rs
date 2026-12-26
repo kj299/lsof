@@ -2136,7 +2136,13 @@ impl Selection {
         ix.bound(f, || None)
             .and_then(|i| self.path_items.get(i))
             .and_then(PathItem::row_name)
-            .map(|name| name.to_string_lossy().into_owned())
+            .map(|name| {
+                if cfg!(windows) {
+                    name.to_string_lossy().into_owned()
+                } else {
+                    crate::carried::carry(name.as_encoded_bytes()).into_owned()
+                }
+            })
     }
 
     /// Apply the full selection to a backend's raw output, returning the
