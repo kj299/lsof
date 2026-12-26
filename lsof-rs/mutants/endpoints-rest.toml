@@ -477,8 +477,8 @@ name = "unix-question-asked-at-a-netlink-socket"
 rule = "a netlink socket is found before /proc/net/unix (56)"
 [[mutant.edit]]
 file = "crates/lsof-backend-linux/src/net.rs"
-old = '''            FileType::Socket(t) => matches!(*t, "raw" | "netlink"),'''
-new = '''            FileType::Socket(t) => matches!(*t, "raw"),'''
+old = '''            FileType::Socket(t) => matches!(*t, "ax25" | "ipx" | "raw" | "netlink"),'''
+new = '''            FileType::Socket(t) => matches!(*t, "ax25" | "ipx" | "raw"),'''
 
 [[mutant]]
 name = "terse-E-skips-the-sockets"

@@ -247,6 +247,16 @@ pub fn tty_index(base: &str, fd: u64) -> Option<u32> {
 /// before the number is skipped; `0x` with no digit after it is the number 0
 /// and an `x` left over, so refused.
 pub(crate) fn c_strtoul(field: &str) -> Option<u64> {
+    c_strtoul_base(field, None)
+}
+
+/// [`c_strtoul`] for a field the C reads with `strtoul(field, &ep, 16)`: a
+/// leading `0x` may stand, and a leading `0` is a digit.
+pub(crate) fn c_strtoul_hex(field: &str) -> Option<u64> {
+    c_strtoul_base(field, Some(16))
+}
+
+fn c_strtoul_base(field: &str, base: Option<u32>) -> Option<u64> {
     let s = field.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
     let (negative, s) = match s.as_bytes().first() {
         Some(b'-') => (true, &s[1..]),
@@ -257,6 +267,8 @@ pub(crate) fn c_strtoul(field: &str) -> Option<u64> {
     let hex = b.len() > 2 && b[0] == b'0' && (b[1] | 0x20) == b'x' && b[2].is_ascii_hexdigit();
     let (radix, digits) = if hex {
         (16, &s[2..])
+    } else if let Some(base) = base {
+        (base, s)
     } else if b.first() == Some(&b'0') {
         (8, s)
     } else {
@@ -1000,6 +1012,9 @@ pub(crate) fn socket_row(
         (None, None, Some(info)) => info.display_name(false, false),
         (None, None, None) => String::new(),
     };
+    // An IPX row is the one of a table's that has its `stat`'s device
+    // (`dsock.c:3488-3491`).
+    let own = meta.filter(|_| e.file_type == FileType::Socket("ipx"));
     // A raw socket has none: no `-i`, `-s` or `-T` looks at it.
     let sock = e.info.clone().map(|mut sock| {
         if ctx.bound_paths {
@@ -1015,19 +1030,19 @@ pub(crate) fn socket_row(
         }
         Box::new(sock)
     });
-    Some(OpenFile {
+    let mut row = OpenFile {
         rdev: None,
         // A socket has no filesystem device, so `-F D` has nothing to print;
         // its open-file flags are real and come from fdinfo just like any
         // other fd's.
-        fs_device: None,
+        fs_device: own.map(|m| m.dev),
         file_flags: info.flags,
         lock: None,
         fd: fd.clone(),
         access: info.access(),
         file_type: e.file_type.clone(),
         name,
-        device: e.device.clone(),
+        device: own.map(dev_cell).or_else(|| e.device.clone()),
         size: None,
         // lsof prints `0t0` in SIZE/OFF for every socket row — a socket has
         // no size, and its offset is meaningless but always shown.
@@ -1036,7 +1051,11 @@ pub(crate) fn socket_row(
         links: None,
         socket: sock,
         name_addition: None,
-    })
+    };
+    if let Some(addition) = &e.addition {
+        row.add_name_addition(addition);
+    }
+    Some(row)
 }
 
 /// The row of a socket the C cannot name (`process_proc_sock()`'s last

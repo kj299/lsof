@@ -504,10 +504,8 @@ pub fn write_with_names(
             // lives on, not the 1,3 the DEVICE column shows. On Linux the two
             // are mutually exclusive — the dialect sets a device *string* only
             // for rows with no filesystem device, such as sockets.
-            if want('d') {
-                if let Some(d) = device_text(f) {
-                    push!(b'd', d);
-                }
+            if want('d') && device_text(f).is_some() {
+                push!(b'd', &f.printed_device(&esc));
             }
             if want('D') {
                 if let Some(dev) = f.fs_device {

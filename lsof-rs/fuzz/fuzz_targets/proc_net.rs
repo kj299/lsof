@@ -65,6 +65,21 @@ fuzz_target!(|data: &[u8]| {
     t.parse_icmp(&format!(
         "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops\n{text}"
     ));
+    // AX.25, which has no header, and IPX and SCTP the same two ways
+    // (DIVERGENCES 189), as the bytes the load reads.
+    let mut t = SocketTable::default();
+    t.parse_ax25(data);
+    t.parse_ipx(data);
+    t.parse_sctp(data, data);
+    let under = |header: &str| [header.as_bytes(), data].concat();
+    let mut t = SocketTable::default();
+    t.parse_ipx(&under(
+        "Local_Address  Remote_Address              Tx_Queue  Rx_Queue  State  Uid  Inode\n",
+    ));
+    t.parse_sctp(
+        &under(" ASSOC     SOCK   STY SST ST HBKT ASSOC-ID TX_QUEUE RX_QUEUE UID INODE LPORT RPORT LADDRS <-> RADDRS HBINT\n"),
+        &under(" ENDPT     SOCK   STY SST HBKT LPORT   UID INODE LADDRS\n"),
+    );
     // A packet row's NODE is byte-truncated to 7, so the decoders that build
     // it get the input's own bytes as well as the table's fields.
     for n in text.as_bytes().chunks(4).take(64).map(|c| {

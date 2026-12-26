@@ -191,6 +191,11 @@ ledger — those are the kit's, on purpose.
              both binaries then run in that namespace (`nsenter --net`), so
              that its `/proc/net/icmp` is the one they read (DIVERGENCES
              159). Root (or passwordless sudo), `unshare` and `nsenter`
+  fixture NETT the sockets of stand-in `/proc/net/ax25`, `ipx`,
+             `sctp/assocs` and `sctp/eps` (fds 20-32), which few kernels
+             have. Its cases set LSOF_DIFF_MT to `nettables`, and both
+             binaries then read that directory as their `/proc/net`
+             (DIVERGENCES 189). Root and `unshare`, as MT
   the PID namespace modes, which need no fixture of their own: with
              LSOF_DIFF_MT `pidns` a binary runs as PID 1 of a PID and
              network namespace of its own with a procfs of its own
@@ -818,6 +823,68 @@ def ping_ready(fx: Fixture) -> int:
         time.sleep(0.02)
     with open(pidfile) as f:
         return int(f.read())
+
+
+def nettables_holder(work: str) -> Fixture:
+    """Fixture NETT: the sockets of the stand-in AX.25, IPX and SCTP tables.
+
+    Few kernels have `/proc/net/ax25`, `/proc/net/ipx` or
+    `/proc/net/sctp/*`, which the C reads (`dsock.c:694-853, 1662-1803,
+    2134-2489`; DIVERGENCES 189). So the tables are written here, as the
+    kernel's `seq_file` code writes them, naming the inodes of sockets this
+    fixture holds, and both binaries run with that directory over their own
+    `/proc/PID/net` (LSOF_DIFF_MT `nettables`): no other table is there.
+
+      20-22  AX.25: connected, listening (no destination), and a state
+             that has no name
+      23-25  IPX: connected, not connected, and neither address known
+      26-28  SCTP associations: one, two of one socket, and one whose
+             socket is in the endpoint table too
+      29     an SCTP endpoint
+      30     in no table: `protocol: TCP`
+      31     a UNIX socket, in the AX.25 table and in `/proc/net/unix`
+      32     a TCP listener, in the SCTP endpoints and in `/proc/net/tcp`"""
+    ndir = os.path.join(work, "nettables")
+    os.makedirs(os.path.join(ndir, "net", "sctp"))
+    py = (
+        "import os,socket,time\n"
+        "k=[socket.socket() for _ in range(11)]+[socket.socket(socket.AF_UNIX),socket.socket()]\n"
+        "k[12].bind(('127.0.0.1',0)); k[12].listen(1)\n"
+        "fds=[s.detach() for s in k]\n"
+        "for i,f in enumerate(fds): os.dup2(f,20+i+100)\n"
+        "for i in range(13): os.dup2(120+i,20+i)\n"
+        "for f in fds+list(range(120,133)):\n"
+        "    if not 20<=f<33: os.close(f)\n"
+        "n=[os.fstat(20+i).st_ino for i in range(13)]\n"
+        "def put(name,text):\n"
+        "    with open(os.path.join(%r,'net',name),'w') as f: f.write(text)\n"
+        "def ax(i,dest,st): return '00000000deadbeef ax0 N0CALL-1 %%s %%d 1 2 3 0 10 0 3 0 0 0 0 0 10 1 2 256 12 5 %%d\\n'%%(dest,st,i)\n"
+        "put('ax25',ax(n[0],'N1CALL-2,DIGI-1*',3)+ax(n[1],'*',0)+ax(n[2],'N1CALL-2',9)+ax(n[11],'N1CALL-3',4)\n"
+        "  +ax(0,'*',0).replace('12 5 0','* * *'))\n"
+        "def ipx(i,l,r,st): return '%%s  %%s  %%08X  %%08X  %%02X   000  %%d\\n'%%(l,r,0,31,st,i)\n"
+        "put('ipx','Local_Address  Remote_Address              Tx_Queue  Rx_Queue  State  Uid  Inode\\n'\n"
+        "  +ipx(n[3],'00000001:4003','00000002:000000000001:0451',1)+ipx(n[4],'00000001:4004','Not_Connected',7)\n"
+        "  +ipx(n[5],'Not_Connected','Not_Connected',7))\n"
+        "def assoc(i,a,id,rp,l,r): return '%%s ffff8800b8a5a000 2   1   3  0    %%4d        0        0       0 %%d 5001  %%d  %%s <-> %%s \\t    7500    10    10   10    0    0        0        1        0   212992   212992\\n'%%(a,id,i,rp,l,r)\n"
+        "put('sctp/assocs',' ASSOC     SOCK   STY SST ST HBKT ASSOC-ID TX_QUEUE RX_QUEUE UID INODE LPORT RPORT LADDRS <-> RADDRS HBINT INS OUTS MAXRT T1X T2X RTXC wmema wmemq sndbuf rcvbuf\\n'\n"
+        "  +assoc(n[6],'ffff8800b8a5b000',3,41234,'127.0.0.1 10.0.0.5','*127.0.0.1 10.0.0.6')\n"
+        "  +assoc(n[7],'ffff8800b8a5b100',4,41235,'10.0.0.5','*10.0.0.7')+assoc(n[7],'ffff8800b8a5b200',5,41236,'10.0.0.5','*10.0.0.8')\n"
+        "  +assoc(n[8],'ffff8800b8a5b300',6,41237,'::1','*::1'))\n"
+        "def ep(i,a,l): return '%%s ffff8800b8a5a000 2   10  9    5001      0 %%d %%s\\n'%%(a,i,l)\n"
+        "put('sctp/eps',' ENDPT     SOCK   STY SST HBKT LPORT   UID INODE LADDRS\\n'\n"
+        "  +ep(n[8],'ffff8800b8a5c000','::1')+ep(n[9],'ffff8800b8a5c100','127.0.0.1 10.0.0.5')+ep(n[12],'ffff8800b8a5c200','::'))\n"
+        "for t in ('unix','tcp'):\n"
+        "    with open('/proc/net/'+t,errors='replace') as f: text=f.read().splitlines(True)\n"
+        "    put(t,''.join(text[:1]+[l for l in text[1:] if str(n[11] if t=='unix' else n[12]) in l.split()]))\n"
+        "open(os.path.join(%r,'ready'),'w').close()\n"
+        "time.sleep(3600)\n" % (ndir, ndir)
+    )
+    return Fixture(
+        "NETT(AX.25, IPX and SCTP tables)",
+        [sys.executable, "-c", py],
+        cwd=ndir,
+        expect_fds=16,
+    )
 
 
 LONG_COMM = "abcdefghijklmno"  # 15 chars, the Linux comm ceiling
@@ -2202,6 +2269,10 @@ def mt_wrap(work: str, base: str, nfs_dir: str | None = None) -> str:
     it may not open, or a pipe or a socket handed down (DIVERGENCES 123,
     170, 175, 177).
 
+    And `nettables` binds fixture NETT's directory of AX.25, IPX and SCTP
+    tables over the script's own `/proc/PID/net` and puts the binary in the
+    script's place (DIVERGENCES 189).
+
     Three modes use no mount at all, only the root the script runs as.
     `ping` runs the binary in fixture PING's network namespace (`nsenter
     --net`, the fixture's pid read from its `pid` file), so that the
@@ -2274,6 +2345,13 @@ def mt_wrap(work: str, base: str, nfs_dir: str | None = None) -> str:
             f"    P=$(cat {shlex.quote(os.path.join(work, 'ping', 'pid'))} 2>/dev/null)\n"
             '    [ -n "$P" ] || { echo "linux_diff: no MT ping ($$)"; exit 2; }\n'
             '    exec nsenter --net="/proc/$P/ns/net" "$@"\n'
+            "fi\n"
+            # Over this process's own `net`, and the binary in its place: what
+            # `/proc/net` is to it.
+            'if [ "$mode" = nettables ]; then\n'
+            f"    mount --bind {shlex.quote(os.path.join(work, 'nettables', 'net'))} \"/proc/$$/net\" || "
+            '{ echo "linux_diff: no MT nettables ($$)"; exit 2; }\n'
+            '    exec "$@"\n'
             "fi\n"
             'if [ "$mode" = pidns ]; then\n'
             '    unshare -n -p -f --mount-proc "$@"\n'
@@ -4149,6 +4227,7 @@ def make_fixtures(work: str) -> tuple[Fixture, ...]:
     sf = socket_file_holder(work)
     wr = walk_race_holder(work)
     ns = names_socket_holder(work)
+    nett = nettables_holder(work)
     aud = audit_holder(work)
     mbj, mbn, mbe = (hostile_sleeper(key, work, comm) for key, comm in MULTIBYTE_COMMS.items())
     xk, xg = (hostile_sleeper(key, work, comm) for key, comm in EXCLUSION_COMMS.items())
@@ -4162,7 +4241,7 @@ def make_fixtures(work: str) -> tuple[Fixture, ...]:
     return (
         a, b, c, d, e, f, g, h, i, j, k, ln, o, x, z, u, st, nl, v, q, y, m, w, ms, r,
         em, pn, rn, t, fh, mz, pth, ptg, dn, sf, wr, mt, af, raw, udpl, nsraw, cr,
-        nlk, nsx, nlc, mq, nfs, ep, ns, aud, mbj, mbn, mbe, xk, xg, ping,
+        nlk, nsx, nlc, mq, nfs, ep, ns, nett, aud, mbj, mbn, mbe, xk, xg, ping,
     )
 
 
@@ -4311,7 +4390,7 @@ def run(args) -> int:
             relnames, tabname, fuseprobe, userzero, ptyhost, ptyguest, devnode,
             sockfiles, walkrace, mtprobe, autofsprobe, rawsocks, udplite, nsraw,
             crcomm, unlisted, nsunlisted, nlcomm, mqueues, nfsfiles, endpoints,
-            namesocks, audit, mbj, mbn, mbe, xkeep, xgone, pingsocks,
+            namesocks, nettables, audit, mbj, mbn, mbe, xkeep, xgone, pingsocks,
         ) = fixtures
         # Every fixture that needs a capability the runner may not have, with the
         # matrix placeholder its cases use and the reason to print when it is
@@ -4515,7 +4594,7 @@ def run(args) -> int:
                 mntsock, spellings, exmaps, pathnotes, relnames, tabname, userzero,
                 ptyhost, ptyguest, devnode, optional["WRACE"][0], rawsocks, udplite,
                 nsraw, unlisted, nsunlisted, nlcomm, mqueues, nfsfiles, endpoints,
-                audit,
+                audit, nettables,
             )
             if f is not None
         ]:
@@ -4630,6 +4709,7 @@ def run(args) -> int:
                 # PING's own pid, not its `sudo`'s (after the optional
                 # fixtures' entries above, which it replaces).
                 "PING": str(ping_pid),
+                "NETT": str(nettables.pid),
                 "NS": str(namesocks.pid),
                 "NSPORT": nsport,
                 "NSUPORT": nsuport,
@@ -4782,7 +4862,7 @@ def run(args) -> int:
                     if any(
                         needs_mt(c, mode)
                         for mode in ("table", "passwd", "mqueue", "nfs", "nfs3", "nfsws", "nomounts", "noetc", "names", "namesmulti", "namesnopw",
-                                     "ping", "pidns", "pidns-outer")
+                                     "ping", "nettables", "pidns", "pidns-outer")
                         + tuple(f"names-{v}" for v in NAMES_VARIANTS)
                         + tuple(f"tz-{v}" for v in TZ_VARIANTS)
                         + WR_MODES
@@ -5324,6 +5404,9 @@ def self_test() -> int:
               and "no MT ping ($$)" in ping and ping.index("no MT ping") < ping.index("nsenter"))
         check("the MT pidns mode runs its binary as PID 1 with a procfs of its own, and passes its status on",
               'unshare -n -p -f --mount-proc "$@"\n    exit $?' in branch("pidns"))
+        tables = branch("nettables")
+        check("the MT nettables mode puts its binary in the place of the process whose net it covers",
+              'net "/proc/$$/net" ||' in tables and '    exec "$@"' in tables)
         outer = branch("pidns-outer")
         check("the MT pidns-outer mode keeps the host's /proc",
               'unshare -p -f "$@"\n    exit $?' in outer and "--mount-proc" not in outer)

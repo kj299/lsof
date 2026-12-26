@@ -147,7 +147,8 @@ capabilities the Windows build structurally cannot have**.
   netlink, packet, ax25, ipx, sctp — which is why `dsock.c` is 5,003 lines. The
   MVP should cover **tcp/tcp6/udp/udp6/unix**, and *explicitly waive* the exotic
   families in the coverage matrix with reasons rather than dropping them
-  silently (the LESSONS #8 failure mode).
+  silently (the LESSONS #8 failure mode). (All of them are read now, the last
+  three, ax25, ipx and sctp, since 2026-12-26: DIVERGENCES 189.)
 - **`/proc` races.** PIDs vanish mid-scan. Every read must treat `ENOENT` as
   "process exited," not as an error — a pervasive design constraint, not a
   corner case.
@@ -199,7 +200,8 @@ immediately after L0**, per the note above.
 
 - macOS/BSD dialects (the same seam would take them later).
 - Mount namespaces / container-aware output.
-- The exotic socket families (ax25, ipx, sctp) — waived with reasons.
+- The exotic socket families (ax25, ipx, sctp) — waived with reasons; read
+  since 2026-12-26 (DIVERGENCES 189).
 
 ## Sequencing
 

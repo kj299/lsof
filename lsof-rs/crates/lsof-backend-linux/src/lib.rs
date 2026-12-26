@@ -127,6 +127,8 @@ mod offtype;
 mod process;
 #[cfg(target_os = "linux")]
 pub mod safefs;
+#[cfg(target_os = "linux")]
+mod sockproc;
 #[cfg(all(test, target_os = "linux"))]
 mod testdir;
 #[cfg(target_os = "linux")]

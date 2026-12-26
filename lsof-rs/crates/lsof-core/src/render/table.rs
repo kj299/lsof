@@ -731,7 +731,7 @@ pub fn render_naming(
                     .unwrap_or_default(),
             );
         }
-        r.push(f.device.clone().unwrap_or_default());
+        r.push(f.printed_device(&esc));
         r.push(size_off_cell(f, size_off, human_size, offset_digits));
         if show_links {
             // `" %ld"`: the C measures the count with a space in front of it.

@@ -1,0 +1,217 @@
+# Mutants for the AX.25, IPX and SCTP tables (2026-12-26): DIVERGENCES 189.
+# One per rule. The kill table is this file, run:
+#
+#   cd lsof-rs && python3 ../porting-kit/harnesses/port-mutation/mutate_port.py --first-kill mutants/socket-tables.toml
+#
+# The end-to-end gate needs unprivileged user namespaces and python3.
+
+[run]
+dir = ".."
+build = [["cargo", "build", "-p", "lsof-cli"]]
+
+[[run.gate]]
+name = "unit"
+cmd = ["cargo", "test", "-p", "lsof-backend-linux", "--lib", "sockproc"]
+timeout = 1200
+
+[[run.gate]]
+name = "socket-tables"
+cmd = ["cargo", "test", "-p", "lsof-cli", "--test", "socket_tables"]
+timeout = 1200
+
+[[mutant]]
+name = "sctp-not-loaded"
+rule = "the load reads the SCTP tables"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/net.rs"
+old = '''        t.load_sctp(net);
+'''
+new = ''''''
+
+[[mutant]]
+name = "ax25-ipx-not-loaded"
+rule = "the load reads the AX.25 and IPX tables"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/net.rs"
+old = '''        t.load_ax25_ipx(net);
+'''
+new = ''''''
+
+[[mutant]]
+name = "sctp-gated-by-dash-x"
+rule = "`-X` does not skip the SCTP tables"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/net.rs"
+old = '''        t.load_sctp(net);
+'''
+new = '''        if !skip_inet {
+            t.load_sctp(net);
+        }
+'''
+
+[[mutant]]
+name = "ax25-after-unix"
+rule = "an AX.25 or IPX socket is found before the C reads `/proc/net/unix`"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/net.rs"
+old = '''"ax25" | "ipx" | "raw"'''
+new = '''"raw"'''
+
+[[mutant]]
+name = "ipx-before-ax25"
+rule = "AX.25 is looked up before IPX"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''        self.parse_ipx(&read("ipx"));
+        self.parse_ax25(&read("ax25"));'''
+new = '''        self.parse_ax25(&read("ax25"));
+        self.parse_ipx(&read("ipx"));'''
+
+[[mutant]]
+name = "sctp-replaces-another-table"
+rule = "SCTP is looked up after the TCP and UDP tables"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''        for (inode, s) in found {
+'''
+new = '''        for (inode, s) in found {
+            self.by_inode.remove(&inode);
+'''
+
+[[mutant]]
+name = "ax25-queues-swapped"
+rule = "field 21 is Snd-Q and 22 Rcv-Q"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''number(&f, 21),
+                number(&f, 22)'''
+new = '''number(&f, 22),
+                number(&f, 21)'''
+
+[[mutant]]
+name = "ax25-star-is-shown"
+rule = "a destination of `*` is left out"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''if dest != "*"'''
+new = '''if !dest.is_empty()'''
+
+[[mutant]]
+name = "ax25-last-line-wins"
+rule = "the first line for an inode stands"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''            found.entry(inode).or_insert_with(|| SocketEntry {
+                device'''
+new = '''            found.remove(&inode);
+            found.entry(inode).or_insert_with(|| SocketEntry {
+                device'''
+
+[[mutant]]
+name = "ax25-name-uncut"
+rule = "an AX.25 name stops at 1,023 bytes"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''Some(cut(name, AX25_MAX))'''
+new = '''Some(name)'''
+
+[[mutant]]
+name = "ipx-header-unchecked"
+rule = "a table with another header is dropped"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''        if !known {
+            return;
+        }'''
+new = '''        let _ = known;'''
+
+[[mutant]]
+name = "ipx-queues-in-decimal"
+rule = "IPX numbers are read in base 16"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/files.rs"
+old = '''c_strtoul_base(field, Some(16))'''
+new = '''c_strtoul_base(field, Some(10))'''
+
+[[mutant]]
+name = "ipx-not-connected-shown"
+rule = "`Not_Connected` is no address"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''a != "Not_Connected"'''
+new = '''a != "Not_connected"'''
+
+[[mutant]]
+name = "ipx-without-a-device"
+rule = "an IPX row has its socket's own device"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/files.rs"
+old = '''FileType::Socket("ipx"));'''
+new = '''FileType::Socket("ipx") && false);'''
+
+[[mutant]]
+name = "sctp-header-unchecked"
+rule = "an SCTP table with another header is dropped"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''rows.take_while(move |_| known)'''
+new = '''rows.take_while(move |_| known || true)'''
+
+[[mutant]]
+name = "sctp-remote-addresses-lost"
+rule = "the remote addresses follow the `<->`"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''.map(|_| at.saturating_add(n).saturating_add(1))'''
+new = '''.map(|_| at.saturating_add(n))'''
+
+[[mutant]]
+name = "sctp-values-repeated"
+rule = "a value already gathered is left out"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''            if self.seen.contains(new) {
+                return;
+            }'''
+new = ''''''
+
+[[mutant]]
+name = "sctp-name-uncut"
+rule = "a name stops at the C's buffer"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''Some(cut(s.name(), NAME_MAX))'''
+new = '''Some(s.name())'''
+
+[[mutant]]
+name = "sctp-endpoint-bit-lost"
+rule = "a socket in both tables is ASSOC+ENDPT"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''            s.endpoint = true;
+'''
+new = ''''''
+
+[[mutant]]
+name = "lines-not-cut-at-the-buffer"
+rule = "a line is read in the C's pieces"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/sockproc.rs"
+old = '''line.chunks(FGETS)'''
+new = '''line.chunks(usize::MAX)'''
+
+[[mutant]]
+name = "device-raw"
+rule = "an interface's name is escaped"
+[[mutant.edit]]
+file = "crates/lsof-core/src/model.rs"
+old = '''.map(|d| printed_text(d, esc).into_owned())'''
+new = '''.map(str::to_string)'''
+
+[[mutant]]
+name = "addition-in-json"
+rule = "the queues and state are an addition to NAME"
+[[mutant.edit]]
+file = "crates/lsof-backend-linux/src/files.rs"
+old = '''        row.add_name_addition(addition);'''
+new = '''        row.name.push_str(addition);'''
