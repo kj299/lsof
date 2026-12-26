@@ -445,10 +445,6 @@ mod tests {
 
     #[test]
     fn gathers_this_host_and_includes_self() {
-        let sel = Selection::default();
-        let procs = LinuxBackend::new().gather(&sel).expect("gather succeeds");
-        assert!(!procs.is_empty(), "/proc should list at least this process");
-
         let me: u32 = std::fs::read_to_string("/proc/self/stat")
             .unwrap()
             .split(' ')
@@ -456,6 +452,15 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
+        // Every process; under miri this one, by the same code: the files of
+        // a CI runner's every process took it 42 of its job's 60 minutes.
+        let sel = Selection {
+            pids: if cfg!(miri) { vec![me] } else { Vec::new() },
+            ..Default::default()
+        };
+        let procs = LinuxBackend::new().gather(&sel).expect("gather succeeds");
+        assert!(!procs.is_empty(), "/proc should list at least this process");
+
         let mine = procs
             .iter()
             .find(|p| p.pid == me)

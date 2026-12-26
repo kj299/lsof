@@ -694,6 +694,10 @@ jobs:
     # fixing, the lever is NARROWING WHAT IT RUNS -- the live-/proc tests are
     # what generate the ~5700 warnings, and the pure parsers are where the UB
     # and leak surface actually is -- not raising this number again.
+    #
+    # Narrowed so on 2026-12-26, at 244 tests, when two of them had the job
+    # cancelled at its 60 minutes: the gather of every process on the runner
+    # (42 min; under miri now of this process alone) and an SCTP table of 3,000 lines (over 8 min; now 100 longer ones).
     timeout-minutes: 60
     # OBSERVE-FIRST (LESSONS #13), and A JOB RATHER THAN A STEP BECAUSE OF HOW
     # THE FIRST ATTEMPT FAILED. `continue-on-error` is a step property;
