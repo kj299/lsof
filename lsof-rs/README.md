@@ -10,8 +10,8 @@ It has **three data-acquisition backends** behind one platform seam:
 
 | Backend | Status | Data source |
 |---|---|---|
-| **Windows** | complete — [v1.0.1](https://github.com/kj299/lsof/releases), field-validated | Win32/NT: Toolhelp, IP Helper, the NT handle table, ETW |
-| **Linux** | **L0–L3 done** — processes, fds, `cwd`/`rtd`/`txt`, sockets (`-i`, `-U`), mapped files (`mem`/`DEL`), locks, anon-inode kinds, mount points, and the differential against the C in CI. Not in a release yet: build from source | `/proc` |
+| **Windows** | complete — [prebuilt releases](https://github.com/kj299/lsof/releases), last field-validated at v1.0.1 | Win32/NT: Toolhelp, IP Helper, the NT handle table, ETW |
+| **Linux** | **L0–L3 done** — processes, fds, `cwd`/`rtd`/`txt`, sockets (`-i`, `-U`), mapped files (`mem`/`DEL`), locks, anon-inode kinds, mount points, and the differential against the C in CI. No prebuilt binary: build from source | `/proc` |
 | **FreeBSD** | **F0–F2 — run beside the C on one host (FreeBSD 14.5 amd64, 2026-11-21, by hand; no CI runs it on FreeBSD)**: processes, threads under `-K`, every descriptor kind the C's dialect decodes, `cwd`/`rtd`/`jld`/`txt`/`ctty`, sockets with TCP state and `-T f`, locks, `+f`, mount points, device names. Numbers only: no host or service names yet. Built and linted for x86_64 and i686; i386, ZFS, NFS and 15.x unmeasured; see [`docs/freebsd-backend-scope.md`](docs/freebsd-backend-scope.md) and DIVERGENCES 140 | `sysctl(3)`: `kern.proc.*`, `kern.lockf`, the pcblists |
 
 Everything above the seam — the selection engine, all three output formats, the
