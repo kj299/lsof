@@ -159,10 +159,14 @@ jobs:
           # What this version changes: the CHANGELOG's own summary, the text
           # between its heading and the first `###`. None for a version the
           # CHANGELOG has no summary (or no heading) for.
-          CHANGES="$(tr -d '\r' < CHANGELOG.md | awk -v h="## [${TAG##*-v}]" '
+          # One awk that reads to the end, and no pipe: under pipefail a writer
+          # whose reader stops early ends the step with SIGPIPE's 141, as the
+          # first run for 3.0.0 did.
+          CHANGES="$(awk -v h="## [${TAG##*-v}]" '
+            { sub(/\r$/, "") }
             index($0, h) == 1 { on = 1; next }
-            on && /^##/ { exit }
-            on')"
+            /^##/ { on = 0 }
+            on' CHANGELOG.md)"
           NOTES="$(cat <<EOF
           lsof-rs — a memory-safe, Windows-native reimplementation of \`lsof\` written in Rust.
 
