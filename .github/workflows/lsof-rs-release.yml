@@ -167,8 +167,8 @@ jobs:
           lsof-rs — a memory-safe, Windows-native reimplementation of \`lsof\` written in Rust.
 
           \`lsof.exe\` is a standalone x86_64 Windows binary
-          (MSVC; no runtime install needed on Windows 10/11). Linux and FreeBSD
-          have no prebuilt binary: build from this tag's source.
+          (MSVC; no runtime install needed on Windows 10/11). For any other
+          system, build from this tag's source.
 
           $CHANGES
 
