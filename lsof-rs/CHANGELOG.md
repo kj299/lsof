@@ -11,6 +11,32 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.0.0] — 2026-12-27
+
+lsof-rs reads its command line, and prints, much closer to the C lsof 4.99.6.
+Some of that breaks scripts written for 2.0.0, hence the major version.
+
+**Before you upgrade, on every platform:**
+- **Options go before file names.** The first name ends the options, as in the
+  C: `lsof FILE -t` now looks for a file called `-t`. Write `lsof -t FILE`.
+- **`lsof -v` prints to stderr**, not stdout. Use `lsof -v 2>&1` to read it.
+- **Error messages are the C's words**, and every option error is reported, not
+  only the first. The exit status of a refused command line is still 1.
+
+**On Linux:**
+- **Sockets are listed by host and service name by default**, as in the C, so
+  listing them can send DNS queries. Use `-n -P` for numbers and no queries.
+- **`--etw`, `--unicode` and `--ascii` are refused**; they are Windows options.
+- **Names follow the locale.** Under `LC_ALL=C`, or with no locale set, `é` is
+  printed `\xc3\xa9`. JSON does not change with the locale.
+- **A closed pipe or a full disk is handled as the C handles it**: lsof is
+  killed by `SIGPIPE`, or carries on and exits with its usual status.
+
+**New:** `-c /regex/`, host and service names in `-i`, `+n`, `+P`, `+r` and
+`+m` everywhere they apply; on Linux, `-E`/`+E` endpoints and AX.25, IPX and
+SCTP sockets. The FreeBSD backend has now been run beside the C on FreeBSD
+14.5. The keys of `-F` and JSON output are those of 2.0.0.
+
 ### Added — AX.25, IPX and SCTP sockets on Linux (2026-12-26)
 - **`/proc/net/ax25`, `/proc/net/ipx` and `/proc/net/sctp/*` are read**, and
   their sockets printed as the C prints them: `ax25` and `ipx` rows with
@@ -759,10 +785,8 @@ DIVERGENCES "FreeBSD: the two reviews of the first-run fixes"):
   in its place after the look is opened without blocking and refused
   unread. Its name, its bad lines and the directories it names are escaped
   where the C prints them raw (`mount_supplement` fuzz target). A `TZ` zone
-  file for `-r m<fmt>` is read the same way, a regular file of at most 1
-  MiB (unit tests `a_zone_file_that_is_no_regular_file_is_not_read` and
-  `secure_mode_reads_only_the_system_zone_files`; the `timefmt` fuzz target
-  reads no file).
+  file for `-r m<fmt>` may be of any size, and one that is no regular file is
+  read for at most 3 seconds (see `-r m<fmt>`'s marker, above).
 - `rustix` moves from =1.1.5 to =1.1.6 for RUSTSEC-2026-0486: the xattr
   functions marked unwritten bytes as initialized when given a zero-length
   buffer. lsof-rs's one `getxattr` call passes a fixed 32-byte buffer and
@@ -808,7 +832,7 @@ DIVERGENCES "FreeBSD: the two reviews of the first-run fixes"):
     does); `-r` and `+r` take `c<N>`, a count, and `m<fmt>`, a marker
     printed in place of `=======`: a `strftime(3)` format formatted in the
     local time zone at each cycle, read as glibc reads `TZ`, `TZDIR` and
-    `/etc/localtime` (a zone file of at most 1 MiB, or a POSIX rule string;
+    `/etc/localtime` (a zone file, or a POSIX rule string;
     on Windows only a `TZ` rule string, else UTC),
     every conversion and flag of glibc 2.39 in the C locale (measured over
     118,516 calls of its `strftime()`), into the C's buffer of eight bytes a
@@ -3177,7 +3201,8 @@ Foundation; see `../COPYING`). No source is shared with the C tree;
 behavior and CLI surface are compatible where the concepts map onto
 Windows.
 
-[Unreleased]: https://github.com/kj299/lsof/compare/lsof-rs-v2.0.0...HEAD
+[Unreleased]: https://github.com/kj299/lsof/compare/lsof-rs-v3.0.0...HEAD
+[3.0.0]: https://github.com/kj299/lsof/compare/lsof-rs-v2.0.0...lsof-rs-v3.0.0
 [2.0.0]: https://github.com/kj299/lsof/compare/winlsof-v1.0.1...lsof-rs-v2.0.0
 [1.0.1]: https://github.com/kj299/lsof/compare/winlsof-v1.0.0...winlsof-v1.0.1
 [1.0.0]: https://github.com/kj299/lsof/compare/winlsof-v0.4.0...winlsof-v1.0.0

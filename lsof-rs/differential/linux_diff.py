@@ -292,7 +292,7 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 KIT_RUNNER = os.path.join(REPO, "porting-kit", "harnesses", "differential", "diff_run.py")
 KIT_NORMALIZE = os.path.join(REPO, "porting-kit", "harnesses", "differential", "normalize.py")
 # The kit's default masking rules plus one: JSON's `lsof_version`, which is
-# each binary's own (the C's 4.99.6, lsof-rs's 2.0.0; DIVERGENCES 91). A
+# each binary's own (the C's 4.99.6, lsof-rs's own; DIVERGENCES 91). A
 # rules file REPLACES the defaults, so it carries them too, and the self-test
 # checks it still equals them plus that rule.
 RULES = os.path.join(HERE, "linux-rules.json")

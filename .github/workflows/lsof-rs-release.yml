@@ -156,11 +156,23 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum target/release/lsof.exe | awk '{print $1}' > target/release/lsof.exe.sha256
+          # What this version changes: the CHANGELOG's own summary, the text
+          # between its heading and the first `###`. None for a version the
+          # CHANGELOG has no summary (or no heading) for.
+          CHANGES="$(tr -d '\r' < CHANGELOG.md | awk -v h="## [${TAG##*-v}]" '
+            index($0, h) == 1 { on = 1; next }
+            on && /^##/ { exit }
+            on')"
           NOTES="$(cat <<EOF
           lsof-rs — a memory-safe, Windows-native reimplementation of \`lsof\` written in Rust.
 
           \`lsof.exe\` is a standalone x86_64 Windows binary
-          (MSVC; no runtime install needed on Windows 10/11).
+          (MSVC; no runtime install needed on Windows 10/11). Linux and FreeBSD
+          have no prebuilt binary: build from this tag's source.
+
+          $CHANGES
+
+          Every change: [CHANGELOG](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/lsof-rs/CHANGELOG.md)
 
           **What it does**
           - Lists processes and their open file handles, TCP/UDP endpoints (\`-i\`),
