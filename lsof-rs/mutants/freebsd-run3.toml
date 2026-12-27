@@ -393,7 +393,7 @@ name = "fb-case-runs-bridge-anything"
 rule = "a run goes on only over characters the list takes (parity 2)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex/freebsd.rs"
-old = ".all(|x| char::from_u32(x).is_some_and(&chin));"
+old = ".all(|x| char::from_u32(x).is_some_and(chin));"
 new = ".all(|_| true);"
 
 [[mutant]]

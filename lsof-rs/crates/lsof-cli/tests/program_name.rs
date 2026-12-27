@@ -26,6 +26,7 @@ fn text(bytes: &[u8]) -> String {
 
 /// The errors of a parse: the first, the ones after it, the hint.
 #[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn errors_open_with_the_name_started_by() {
     for (argv0, name) in [
         (&b"lsof"[..], "lsof"),
@@ -50,6 +51,7 @@ fn errors_open_with_the_name_started_by() {
 
 /// `-V`'s lines, on stdout, one of them quoting; and `-F ?`'s heading.
 #[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn unlocated_lines_and_the_field_help_open_with_it() {
     let asked = ["-V", "-a", "-p", "999999999", "-c", "no\x1bsuch"];
     // The name holds one of the lines' own words, and is no part of them.
@@ -71,6 +73,7 @@ fn unlocated_lines_and_the_field_help_open_with_it() {
 
 /// A warning a backend's call makes, not the parser.
 #[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn warnings_open_with_it() {
     let (_, err, _) = run(b"lsof-c", &["+d", "/nosuch-lsof-rs"]);
     let err = text(&err);
@@ -83,6 +86,7 @@ fn warnings_open_with_it() {
 /// The backend's own, of the mount table: `-b` alone on FreeBSD's gives none.
 #[cfg(target_os = "linux")]
 #[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn the_mount_tables_warnings_open_with_it() {
     let me = std::process::id().to_string();
     let (_, err, _) = run(b"lsof-c", &["-b", "-a", "-p", &me, "-d", "cwd"]);

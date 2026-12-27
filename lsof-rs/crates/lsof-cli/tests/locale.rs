@@ -73,6 +73,7 @@ const IN_C: &[u8] = b"n_\\xe9_\\xc3\\xa9_\\xcd\\xb8_\\xc2\\x9b";
 const IN_UTF8: &[u8] = b"n_\\xe9_\xc3\xa9_\\xcd\\xb8_\\xc2\\x9b";
 
 #[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn a_name_is_escaped_by_the_environments_locale() {
     let dir = Dir::new("env");
     let (c, utf8, none) = (
@@ -100,6 +101,7 @@ fn a_name_is_escaped_by_the_environments_locale() {
 /// listing and in a message. Skipped where `localedef(1)` or its sources
 /// are not installed.
 #[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn a_latin_1_locale_is_written_its_own_bytes() {
     let dir = Dir::new("latin1");
     let made = Dir::new("latin1-locales");
@@ -129,6 +131,7 @@ fn a_latin_1_locale_is_written_its_own_bytes() {
 /// JSON is UTF-8 whatever the locale: a byte that is no character is U+FFFD
 /// (DIVERGENCES 93), and nothing depends on `LC_ALL`.
 #[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn json_is_utf8_in_every_locale() {
     let dir = Dir::new("json");
     let docs: Vec<String> = ["C", "C.UTF-8"]

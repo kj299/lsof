@@ -1011,7 +1011,7 @@ impl Parser {
                 let gap = u32::from(c).saturating_sub(u32::from(last.1));
                 if gap <= RUN_GAP {
                     let between = (u32::from(last.1).saturating_add(1)..u32::from(c))
-                        .all(|x| char::from_u32(x).is_some_and(&chin));
+                        .all(|x| char::from_u32(x).is_some_and(chin));
                     *work = work.saturating_add(u64::from(gap));
                     if between {
                         last.1 = c;
@@ -1421,6 +1421,11 @@ mod tests {
         };
         // `İ` is `[İi]`: `towlower(İ)` is `i`, and `I` is no case of it.
         assert!(m("^İ$", true, "i") && m("^İ$", true, "İ") && !m("^İ$", true, "I"));
+        // Each list is read against all of `FB_CASE`, which miri, interpreting
+        // every step, takes most of a minute for: it is given the first.
+        if cfg!(miri) {
+            return;
+        }
         assert!(m("^i$", true, "İ") && m("^i$", true, "ı") && m("^I$", true, "İ"));
         assert!(m("abcdefghijklmnopqrs", true, "abcdefghijklmnopqrs"));
         assert!(m("İ", true, "abcdefghijklmnopqrs"));

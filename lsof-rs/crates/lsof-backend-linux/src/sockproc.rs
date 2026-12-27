@@ -603,13 +603,19 @@ mod tests {
     #[test]
     fn long_sctp_names_and_lines_are_cut_as_the_c_cuts_them() {
         let mut assocs = ASSOC.to_string();
-        for i in 0..3000 {
-            assocs.push_str(&assoc(1, &format!("A{i}"), 3, "1 2", "1.1.1.1 <-> 1.1.1.2"));
+        for i in 0..100 {
+            assocs.push_str(&assoc(
+                1,
+                &format!("A{i:060}"),
+                3,
+                "1 2",
+                "1.1.1.1 <-> 1.1.1.2",
+            ));
         }
         let t = table(|t| t.parse_sctp(assocs.as_bytes(), b""));
         let name = named(&t, 1).unwrap().0;
         assert_eq!(name.len(), NAME_MAX);
-        assert!(name.starts_with("ASSOC: A0,A1,A2,"));
+        assert!(name.starts_with(&format!("ASSOC: A{:060},A{:060},", 0, 1)));
         let long = [b"a ".repeat(FGETS), b"b\nc\0d\n".to_vec()].concat();
         let sizes: Vec<usize> = lines(&long).map(|f| f.len()).collect();
         assert_eq!(sizes, [FGETS / 2, FGETS / 2, 1, 1]);
