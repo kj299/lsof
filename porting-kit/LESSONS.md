@@ -4350,13 +4350,16 @@ the same, since the day before this entry.]*
   nothing from both programs from the day it was written. The first two could
   not have shown what they said in any case: the C holds a newline in a command
   as `?`, so `-c` never meets one.
+  CI then found six more that a run as root cannot show. CI's user is not root,
+  and `-t` and `-w` drop the rows of a process its user may not read. Four of the
+  six pin DIVERGENCES row 69, and in CI they had compared nothing.
   Also: a refusal to compare (no such binary, an unreadable matrix) and a crash
   exited 1, the status that means "they differ".
 - **The rule.** An empty answer is compared only if the author said to expect one.
   Give a "matches" case a fixture that matches, and look at the row it prints.
 - **Kit change:** SILENT and NOT-SILENT verdicts, the `silent` key, exit 2 for
-  anything not judged, and `--fixture-check`. The three patterns are corrected
-  and 311 cases declared. They were read by name and comment, and not each
+  anything not judged, and `--fixture-check`. The three patterns are corrected,
+  the six cases print for any user, and 311 cases are declared. They were read by name and comment, and not each
   traced: `silent = true` says that the silence is expected, not that it was
   proved to have the right cause. The primary line's `expect_rc` exemption was
   not brought over; this copy has no such key.

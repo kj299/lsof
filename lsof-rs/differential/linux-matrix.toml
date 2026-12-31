@@ -3200,23 +3200,25 @@ args = ["-n", "-P", "-V", "-u", "^nobody", "-a", "-d", "cwd", "-p", "{W},{WR}"]
 
 [[case]]
 # An empty -u item is UID 0 (DIVERGENCES 69): WR, root by its effective UID.
-# lsof-rs had dropped the item and listed both.
+# lsof-rs had dropped the item and listed both. `-F p` and not `-t`, here and in
+# the next three: -t drops the rows of a process the user may not read, so in CI,
+# which is not root, neither program printed and all four matched on nothing.
 name = "owner-dash-u-empty-item-is-uid-0"
-args = ["-t", "-a", "-u", ",", "-p", "{W},{WR}"]
+args = ["-F", "p", "-a", "-u", ",", "-p", "{W},{WR}"]
 
 [[case]]
 name = "owner-dash-u-empty-item-beside-a-uid"
-args = ["-t", "-a", "-u", ",65534", "-p", "{W},{WR}"]
+args = ["-F", "p", "-a", "-u", ",65534", "-p", "{W},{WR}"]
 
 [[case]]
 # A `^` alone excludes UID 0: W alone, and WR's PID is not located.
 name = "owner-dash-u-caret-alone-excludes-uid-0"
-args = ["-t", "-a", "-u", "^", "-p", "{W},{WR}"]
+args = ["-F", "p", "-a", "-u", "^", "-p", "{W},{WR}"]
 
 [[case]]
 # 32 bytes are a name the C takes, digits and all: nobody, so W.
 name = "owner-dash-u-32-characters-are-taken"
-args = ["-t", "-a", "-u", "00000000000000000000000000065534", "-p", "{W},{WR}"]
+args = ["-F", "p", "-a", "-u", "00000000000000000000000000065534", "-p", "{W},{WR}"]
 
 # Fixture WB's effective uid, 3000000000, has no account and is past 2^31. The C's
 # `printuid()` writes it into eight characters, so USER is `30000000`, and
@@ -5454,8 +5456,10 @@ args = ["-j", "-a", "-d", "cwd,rtd", "-p", "{WB}"]
 with_stderr = true
 
 [[case]]
+# {A} as well, here and with -t below: a user who may not read WB gets no row of
+# it under -w or -t, and the case would compare nothing.
 name = "owner-no-pwd-entry-dash-w-is-silent"
-args = ["-n", "-P", "-w", "-a", "-d", "cwd,rtd", "-p", "{WB}"]
+args = ["-n", "-P", "-w", "-a", "-d", "cwd,rtd", "-p", "{WB},{A}"]
 with_stderr = true
 
 [[case]]
@@ -5465,7 +5469,7 @@ with_stderr = true
 
 [[case]]
 name = "owner-no-pwd-entry-dash-t-is-silent"
-args = ["-t", "-a", "-d", "cwd,rtd", "-p", "{WB}"]
+args = ["-t", "-a", "-d", "cwd,rtd", "-p", "{WB},{A}"]
 with_stderr = true
 
 [[case]]

@@ -74,7 +74,7 @@ AXES = {
     "pipes": ((1000, 4000, 16000), "+E -p {pid}", 1.0, 1.0),
     "names": ((4000, 8000, 16000), "-- {list}", 1.0, 1.0),
     "pids": ((10000, 40000, 160000), "{list}", 1.0, 1.0),
-    "dir": ((4000, 16000, 64000), "+d {dir}", 1.0, 1.0),
+    "dir": ((8000, 32000, 128000), "+d {dir}", 1.0, 1.0),
 }
 
 
@@ -147,7 +147,7 @@ def run_axis(axis, oracle, rust, measure):
                 return subprocess.run(
                     [sys.executable, SCALE_CHECK, "--sizes", ",".join(map(str, sizes)),
                      "--gen", " ".join(gen), "--cmd", f"LSOF={shlex.quote(binary)} sh {{input}}",
-                     "--repeat", "3", "--timeout", "60", *bounds]).returncode
+                     "--repeat", "5", "--timeout", "60", *bounds]).returncode
             finally:
                 os.close(alive)
     if measure:
