@@ -11,10 +11,20 @@ directive "the C may be buggy — don't re-port a CVE" (RETROSPECTIVE §9).
 ## Procedure
 1. **Scan** the C tree:
    `python3 porting-kit/harnesses/c-flaw-scan/scan_c_flaws.py <c-src-dirs>`
-   Categories: unbounded-copy (CWE-120), format-string (CWE-134),
-   int-overflow-mul (CWE-190), command-exec (CWE-78), toctou (CWE-367),
-   stack-vla-alloca (CWE-770), signed-char-compare (CWE-195).
-2. **Check signal-to-noise before trusting it** (LESSONS #2 — this exact tool once
+   Categories: unbounded-copy (CWE-120), strncpy-noterm (CWE-170),
+   format-string (CWE-134), snprintf-truncation (CWE-252), stack-vla-alloca
+   (CWE-770; `alloca` only), int-overflow-mul (CWE-190), command-exec (CWE-78),
+   toctou (CWE-367), use-after-free (CWE-416), double-free (CWE-415),
+   uninitialized-read (CWE-457), signed-char-compare (CWE-195, this copy's own),
+   and seven rules for arithmetic and embedded-API
+   contracts — the scanner's docstring is the source. It reads C and C++.
+   **Check the `file(s) read` count against the tree** (LESSONS #092: for five
+   months it skipped every `.cc` file and called nmap's core clean); a path that
+   does not exist, or nothing to read, is exit 2.
+   Name the target's own allocators with `--alloc-func NAME[:ARG]`, or its API
+   contracts with `--config`. `--inventory recursion` lists recursive functions
+   with no depth guard: each is a row for `THREAT-MODEL.md` §2b.
+2. **Check signal-to-noise before trusting it** (LESSONS #002 — this exact tool once
    produced 828 false format-string positives on lsof, burying ~215 real
    candidates, until it was fixed to locate the true format-position argument).
    If a category is implausibly large, inspect a sample; a scanner that cries wolf
@@ -27,7 +37,9 @@ directive "the C may be buggy — don't re-port a CVE" (RETROSPECTIVE §9).
    shipped as a release note. This is the "decide in writing what you do with UB"
    policy, mechanized.
 4. Feed confirmed flaws into `THREAT-MODEL.md` §6 and into the module's test vectors
-   (add a boundary/hostile-input case that exercises the fix).
+   (add a boundary/hostile-input case that exercises the fix). Then search the
+   goldens and cases already recorded for inputs that reach the flaw: their
+   answer is undefined.
 
 ## Note
 This is a fast heuristic, not a full SAST pass — it bootstraps the flaw inventory in

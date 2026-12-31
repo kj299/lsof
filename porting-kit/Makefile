@@ -57,6 +57,7 @@ check-kit:
 	@# Structure of the SHIPPED TEMPLATE, in --template mode: placeholders are
 	@# expected there, a deleted section is not. The port's own filled-in copy
 	@# is checked by lsof-rs-ci.yml, which is where a real port's gate belongs.
+	@echo "== threat model self-test =="; $(PY) $(H)/threat-model/check_threat_model.py --self-test
 	@echo "== threat model ==";   $(PY) $(H)/threat-model/check_threat_model.py \
 	    skeleton/THREAT-MODEL.md --template
 	@# When two branches append to the log they take the same numbers, and the
@@ -66,13 +67,18 @@ check-kit:
 	@echo "== collision resolver self-test =="; $(PY) $(H)/lessons/resolve_collision.py --self-test
 	@# A port far slower than the C is a specific bug, not "the cost of Rust".
 	@# Self-test only here: the real gate needs both binaries and a matrix.
+	@# A ratio at one size cannot see growth (LESSONS #093). Self-test only: the
+	@# real runs are lsof-rs/differential/scale_gate.py's, over live fixtures.
+	@echo "== scaling ==";         $(PY) $(H)/scaling/scale_check.py --self-test
 	@echo "== perf gate ==";       $(PY) $(H)/perf/perf_gate.py --self-test
 	@# Every control CLAUDE.md DECLARES must actually be invoked by the port's gate
 	@# files, or exempted in writing with a reason. linux_diff.py is in the chain
-	@# because it is what invokes diff_run.py.
+	@# because it is what invokes diff_run.py, scale_gate.py because it
+	@# invokes scale_check.py.
 	@echo "== control coverage =="; $(PY) $(H)/control-coverage/check_controls.py \
 	    --controls CLAUDE.md --gate ../.github/workflows/lsof-rs-ci.yml \
-	    --gate ../lsof-rs/differential/linux_diff.py
+	    --gate ../lsof-rs/differential/linux_diff.py \
+	    --gate ../lsof-rs/differential/scale_gate.py
 	@# The template a new port copies must wire the same controls: it once ran
 	@# four fewer, so a port built from it failed this check on its first run.
 	@echo "== control coverage (template) =="; $(PY) $(H)/control-coverage/check_controls.py \

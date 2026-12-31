@@ -57,7 +57,10 @@ jobs:
   check-kit:
     name: kit integrity (harness self-tests, skills, lesson refs)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 20, not 10. Ten was set over runs of 6 to 7.5 minutes; on 2026-12-31 the
+    # mutation sweep alone took 9 on 4 cores, with the harnesses that LESSONS
+    # #092 to #096 brought in (each mutant re-runs its harness's self-test).
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       # No toolchain setup: check-kit is python3 + bash by design (see the

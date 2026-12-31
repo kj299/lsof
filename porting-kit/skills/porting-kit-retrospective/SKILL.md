@@ -19,7 +19,8 @@ A port that ships without this wastes its most valuable output.
 1. **Reconstruct from artifacts** the way `RETROSPECTIVE-lsof.md` was built: lean on git
    history — especially commit *sequences* where a message says "the real fix"
    (higher signal than reverts), churn per file (time-sink proxy), the final
-   `progress.json`, and the `DIVERGENCES.md` entries.
+   `progress.json`, and the `DIVERGENCES.md` entries. Read the port's own backlog
+   and notes too: a lesson written only there reaches no other port (the primary line's entry 077).
 2. **Diff lived experience against `PLAYBOOK.md`.** Per phase: did entry/exit criteria
    match reality? Was a gate missing that would have caught a bug earlier? Did any
    harness misfire, over-report, or get skipped (a skipped control is a broken

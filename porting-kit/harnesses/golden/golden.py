@@ -186,4 +186,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    D.run_cli(main)  # a refusal or a crash is exit 2, not a finding (LESSONS #095)

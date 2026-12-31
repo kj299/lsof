@@ -11,8 +11,17 @@ A module's status is the highest gate it has cleared. "Done" = unsafe_audited.
   set    MODULE GATE                mark MODULE as having cleared GATE
   show   [--json]                   render the table
   ingest --unsafe-json FILE ...     auto-advance from a harness's --json output
+  drift  --src DIR ...              fail if a crate under DIR is in no row of the
+                                    table, or a row names no crate
 
-Usage: progress.py {init,set,show,ingest} [--file progress.json] ...
+`drift` (LESSONS #096): every other reader trusts the table's own list, so a
+crate nobody added is gated by nothing that reads it and missing from every
+report. This port's three small `unsafe` crates were. A crate that is no module
+says why under "not_modules": {"crate-dir": "reason"}. The primary line's drift
+works by source file, because its ports' modules are files; this table's are
+crates, so this one reads directories that hold a Cargo.toml.
+
+Usage: progress.py [--file progress.json] {init,set,show,ingest,drift} ...
 """
 from __future__ import annotations
 
@@ -109,6 +118,29 @@ def cmd_ingest(path, unsafe_jsons):
     return 0
 
 
+def cmd_drift(path, srcs):
+    """Exit 1 if a crate is claimed by no row, or a row names no crate; 2 if
+    there was nothing to compare."""
+    state = load(path)
+    mods, excused = set(state["modules"]), state.get("not_modules", {})
+    crates = {os.path.basename(d) for src in srcs for d, dirs, files in os.walk(src)
+              if "Cargo.toml" in files and "target" not in os.path.relpath(d, src).split(os.sep)}
+    if not crates or not mods:
+        print(f"error: {len(crates)} crate(s) under {', '.join(srcs)} and {len(mods)} module(s) "
+              f"in {path}: a drift check over nothing cannot pass", file=sys.stderr)
+        return 2
+    bad = [f"UNTRACKED  {c}: no row of the table names this crate"
+           for c in sorted(crates - mods - set(excused))]
+    bad += [f"STALE  {m}: the table names it, and there is no such crate"
+            for m in sorted((mods | set(excused)) - crates)]
+    bad += [f"NO REASON  not_modules.{c}" for c, why in sorted(excused.items())
+            if not str(why).strip()]
+    for line in bad:
+        print(line)
+    print(f"drift: {len(crates)} crate(s), {len(bad)} problem(s), {len(excused)} excused as no module")
+    return 1 if bad else 0
+
+
 def _self_test():
     import tempfile
     ok = True
@@ -198,6 +230,39 @@ def _self_test():
               st["modules"]["zero"] == "sanitized")
         check("a report with no `documented` count does NOT advance",
               st["modules"]["nocount"] == "sanitized")
+    # LESSONS #096: a crate no row names.
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as d:
+        crates, table = os.path.join(d, "crates"), os.path.join(d, "p.json")
+        for c in ("core", "tiny", "core/target/package/copy"):
+            os.makedirs(os.path.join(crates, c))
+            open(os.path.join(crates, c, "Cargo.toml"), "w").close()
+        os.makedirs(os.path.join(crates, "docs"))   # no Cargo.toml: not a crate
+
+        def drift(src=crates, **state):
+            save(table, state)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                rc = main(["--file", table, "drift", "--src", src])
+            return rc, out.getvalue()
+        both = {"core": "ported", "tiny": "ported"}
+        rc, out = drift(modules=both)
+        check("drift: a table that names every crate passes, and counts them",
+              rc == 0 and "2 crate(s), 0 problem(s)" in out)
+        rc, out = drift(modules={"core": "ported"})
+        check("drift: a crate in no row fails, by name", rc == 1 and "UNTRACKED  tiny" in out)
+        check("drift: `not_modules` excuses a crate with a reason, and not without",
+              drift(modules={"core": "ported"}, not_modules={"tiny": "a build script"})[0] == 0
+              and drift(modules={"core": "ported"}, not_modules={"tiny": " "})[0] == 1)
+        rc, out = drift(modules={**both, "gone": "ported"})
+        check("drift: a row, or an excuse, for a crate that is gone is stale",
+              rc == 1 and "STALE  gone" in out
+              and drift(modules=both, not_modules={"old": "x"})[0] == 1)
+        check("drift: an empty table, or no crate at all, is exit 2",
+              drift(modules={})[0] == 2
+              and drift(src=os.path.join(crates, "docs"), modules=both)[0] == 2)
+
     print("\nself-test:", "OK" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -211,6 +276,8 @@ def main(argv=None):
     ps = sub.add_parser("set"); ps.add_argument("module"); ps.add_argument("gate")
     psh = sub.add_parser("show"); psh.add_argument("--json", action="store_true")
     pg = sub.add_parser("ingest"); pg.add_argument("--unsafe-json", nargs="+", default=[])
+    pd = sub.add_parser("drift")
+    pd.add_argument("--src", nargs="+", required=True, help="the crates/ directory (or several)")
     args = ap.parse_args(argv)
 
     if args.self_test:
@@ -223,6 +290,8 @@ def main(argv=None):
         return cmd_show(args.file, args.json)
     if args.cmd == "ingest":
         return cmd_ingest(args.file, args.unsafe_json)
+    if args.cmd == "drift":
+        return cmd_drift(args.file, args.src)
     ap.print_help()
     return 2
 

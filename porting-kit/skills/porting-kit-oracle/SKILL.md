@@ -23,6 +23,12 @@ semantic-comparison stage, not build time — "it builds" tells you almost nothi
    `python3 porting-kit/harnesses/coverage/coverage_gate.py --inventory inventory.toml --matrix <m>`
    (fixture-borne coverage — the TYPEs a case creates — is declared per case via
    `covers = [...]`).
+   Leave each option out once, vary every flag the harness always passes, pin the
+   data files for both sides, and keep shared fixtures stateless
+   (`porting-kit/MATRIX-CHECKLIST.md`, "What every case shares").
+   Where the oracle is a C function lifted into a harness, **paste it, never
+   retype it**: a retyped one lost a guard, and port and oracle then agreed on
+   the wrong answer (the nmap line's entry 020).
 3. **Capture + version the golden corpus**, flagging oracle nondeterminism so you
    normalize it instead of enshrining it:
    `python3 porting-kit/harnesses/golden/golden.py capture --oracle <c-bin> --matrix <m> --corpus <dir>`
@@ -42,6 +48,9 @@ semantic-comparison stage, not build time — "it builds" tells you almost nothi
    The verdict is stdout **and** exit code; a per-case timeout is the liveness
    backstop (a hang isn't UB, so sanitizers miss it). For a C-ABI **library** rather
    than an executable, use a `cando`-style function-level harness (synthesis Step 0.5).
+   Exit 1 means they differ; exit 2 means nothing was judged. A case both sides
+   answer with silence fails unless it says `silent = true` (LESSONS #095), and
+   `--fixture-check CMD` proves the fixture was up from the first case to the last.
 
 ## Integrity
 Harness paths/subcommands/flags must match the kit. If they drift, fix the reference

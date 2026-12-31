@@ -100,6 +100,7 @@ repo-root `porting-kit/`; adjust the paths inside if you vendor it elsewhere).
 | `harnesses/probe/probe.py` | probe-then-port: generate a module's test expectations from a fingerprinted oracle transcript, and re-verify it | Phase 4 |
 | `harnesses/lessons/check_lesson_refs.py` | every `LESSONS #NN` citation resolves to an entry that exists | CI |
 | `harnesses/threat-model/check_threat_model.py` | a port must not reach cutover with an unfilled threat model — missing file, leftover placeholder or deleted section all hard-fail | **hard-fail CI** |
+| `harnesses/scaling/scale_check.py` | fits how time and peak memory grow with one input size; fails past the exponent declared (`RESOURCE-BOUNDS.md`) | CI, one run per size axis |
 | `harnesses/perf/perf_gate.py` | Rust vs C median runtime over the same matrix; fails past a ratio threshold, reports spawn-dominated cases as UNMEASURABLE | CI |
 | `harnesses/control-coverage/check_controls.py` | every control `CLAUDE.md` declares is actually invoked by the port's gates — or exempted in writing | **CI** |
 | `harnesses/doc-check/check_doc_flags.py` | every `--flag` the operative docs attribute to a harness exists in its source — documented commands are code | CI |

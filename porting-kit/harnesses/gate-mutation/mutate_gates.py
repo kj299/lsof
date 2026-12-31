@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # KIT-IMPORT: from the c2rust-port lineage of this kit.
-# Local: #053, #057, #058, #059, #060, #064, #065, #066, #070, #071, #073, #082, #083, #086, #090 (see below).
+# Local: #053, #057, #058, #059, #060, #064, #065, #066, #070, #071, #073, #082, #083, #086, #090, #092, #093, #094, #095, #096 (see below).
 # Re-cited: #6->#036, #13->#033, #14->#037, #16->#050, #21->#041, #22->#051,
 #          #25->#052, #44->#060, #48->#069; #20 by title, #36 by title (no
 #          entry in this log).
@@ -194,26 +194,97 @@ MUTATIONS = [
      "cmd": ["harnesses/unsafe-audit/check_forbid_unsafe.py", "--self-test"]},
 
     {"gate": "c-flaw-scan", "file": "harnesses/c-flaw-scan/scan_c_flaws.py",
-     "old": "            if hit:",
-     "new": "            if False:",
+     "old": '    hits.sort(key=lambda h: (h["line"], h["category"]))\n    return hits',
+     "new": "    return []",
      "why": "the Phase-0 scanner reports 0 flaws on any C",
      "cmd": ["harnesses/c-flaw-scan/scan_c_flaws.py", "--self-test"]},
 
     # The literal blanking this scanner does must not reach `scanf("%s")`,
     # whose evidence IS the literal. It did, silently, until LESSONS #064.
     {"gate": "c-flaw-scan-reads-literals", "file": "harnesses/c-flaw-scan/scan_c_flaws.py",
-     "old": '            if rx in READS_LITERALS:',
-     "new": '            if False:',
-     "why": 'scanf("%s") stops being flagged: a false negative in a security scanner',
+     "old": "        text = masked if rx in READS_LITERALS else code_only",
+     "new": "        text = code_only",
+     "why": "scanf(\"%s\") stops being flagged: a false negative in a security scanner",
      "cmd": ["harnesses/c-flaw-scan/scan_c_flaws.py", "--self-test"]},
 
     # The call-must-be-code rule (LESSONS #064) removes a false positive; its
     # dangerous direction is judging EVERY match prose, which silences the check.
     {"gate": "c-flaw-scan-call-is-code", "file": "harnesses/c-flaw-scan/scan_c_flaws.py",
-     "old": "                hit = any(code[m.start(1):m.end(1)] == m.group(1)",
-     "new": "                hit = any(False",
-     "why": 'every scanf match is judged prose and skipped: scanf("%s") goes silent',
+     "old": "            if rx in READS_LITERALS and code_only[m.start(1):m.end(1)] != m.group(1):",
+     "new": "            if rx in READS_LITERALS:",
+     "why": "every scanf match is judged prose and skipped: scanf(\"%s\") goes silent",
      "cmd": ["harnesses/c-flaw-scan/scan_c_flaws.py", "--self-test"]},
+
+    # From the 2026-12-29 retrospective across the lsof and nmap ports. First,
+    # what the scanner reads (LESSONS #092): a file it skips is reported clean.
+    {"gate": "c-flaw-scan-nothing-read", "file": "harnesses/c-flaw-scan/scan_c_flaws.py",
+     "old": '    if not files:\n        return (f"read 0',
+     "new": '    if False:\n        return (f"read 0',
+     "why": 'a scan that read no file reports 0 flaws and passes',
+     "cmd": ["harnesses/c-flaw-scan/scan_c_flaws.py", "--self-test"]},
+
+    {"gate": "c-flaw-scan-cplusplus", "file": "harnesses/c-flaw-scan/scan_c_flaws.py",
+     "old": 'C_SOURCE_EXTS = (".c", ".h", ".cc", ',
+     "new": 'C_SOURCE_EXTS = (".c", ".h", ',
+     "why": "a C++ codebase's .cc files are not read",
+     "cmd": ["harnesses/c-flaw-scan/scan_c_flaws.py", "--self-test"]},
+
+    {"gate": "c-flaw-scan-rules", "file": "harnesses/c-flaw-scan/scan_c_flaws.py",
+     "old": '    for rule in _RULES:',
+     "new": '    for rule in ():',
+     "why": 'the API-contract and arithmetic rules never run',
+     "cmd": ["harnesses/c-flaw-scan/scan_c_flaws.py", "--self-test"]},
+
+    # Cost (LESSONS #093), and the ways a run can judge none.
+    {"gate": "scaling", "file": "harnesses/scaling/scale_check.py",
+     "old": '    if time_exp is not None and port["time_exp"] > time_exp + tol:',
+     "new": '    if False:',
+     "why": 'a quadratic port passes a declared linear bound',
+     "cmd": ["harnesses/scaling/scale_check.py", "--self-test"]},
+
+    {"gate": "scaling-unmeasurable", "file": "harnesses/scaling/scale_check.py",
+     "old": '        fails.append(f"UNMEASURABLE: the largest run',
+     "new": '        print(f"UNMEASURABLE: the largest run',
+     "why": 'a run lost in start-up noise passes as within its bound',
+     "cmd": ["harnesses/scaling/scale_check.py", "--self-test"]},
+
+    # What is not a kill (LESSONS #094).
+    {"gate": "port-mutation-hang", "file": "harnesses/port-mutation/mutate_port.py",
+     "old": '           and (rc != TIMEOUT_CODE or mutant.get("hang", False))]',
+     "new": '           ]',
+     "why": 'a gate that only ran out of time counts as a kill',
+     "cmd": ["harnesses/port-mutation/mutate_port.py", "--self-test"]},
+
+    {"gate": "port-mutation-expect", "file": "harnesses/port-mutation/mutate_port.py",
+     "old": '    named = [g for g in red if want is None or',
+     "new": '    named = [g for g in red if True or',
+     "why": 'any red gate counts, not the case the mutant is evidence for',
+     "cmd": ["harnesses/port-mutation/mutate_port.py", "--self-test"]},
+
+    # Two programs that see nothing agree (LESSONS #095).
+    {"gate": "diff-silent", "file": "harnesses/differential/diff_run.py",
+     "old": '        if r["silent"] and not case.get("silent", False):',
+     "new": '        if False:',
+     "why": 'two silent sides MATCH whatever they were meant to look at',
+     "cmd": ["harnesses/differential/diff_run.py", "--self-test"]},
+
+    {"gate": "diff-could-not-judge", "file": "harnesses/differential/diff_run.py",
+     "old": '        print(e.code, file=sys.stderr)\n        rc = 2',
+     "new": '        print(e.code, file=sys.stderr)\n        rc = 1',
+     "why": 'a refusal exits 1, which a mutation runner reads as a kill',
+     "cmd": ["harnesses/differential/diff_run.py", "--self-test"]},
+
+    {"gate": "progress-drift", "file": "harnesses/progress/progress.py",
+     "old": '           for c in sorted(crates - mods - set(excused))]',
+     "new": '           for c in ()]',
+     "why": 'a crate no row names is not reported (LESSONS #096)',
+     "cmd": ["harnesses/progress/progress.py", "--self-test"]},
+
+    {"gate": "threat-model-bounds", "file": "harnesses/threat-model/check_threat_model.py",
+     "old": '    ("resource bounds", re.compile(r"resource\\s+bound", re.I)),\n',
+     "new": '',
+     "why": 'a threat model that declares no resource bound passes (LESSONS #093)',
+     "cmd": ["harnesses/threat-model/check_threat_model.py", "--self-test"]},
 
     # Not a verdict — an INPUT path, and that is the point. If the
     # `stdin_b64` resolution is dropped, a case carrying raw bytes feeds the

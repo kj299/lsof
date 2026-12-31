@@ -32,7 +32,7 @@ Then run every gate; each is a hard requirement before merge:
    (LESSONS #083).
 3. **Fuzz** the input surface:
    `bash porting-kit/harnesses/fuzz/gen_fuzz_target.sh [MODULE] --crate <crate>`,
-   then `cargo fuzz run [MODULE] -- -max_total_time=60`. Any panic/crash blocks.
+   then `cargo +nightly fuzz run [MODULE] -- -max_total_time=60`. Any panic/crash blocks.
 4. **Sanitize:** `bash porting-kit/harnesses/sanitizers/run_sanitizers.sh miri .`
    (and `asan`/`tsan` for the `sys` layer / threaded code).
 5. **Unsafe-audit:** `python3 porting-kit/harnesses/unsafe-audit/audit_unsafe.py
