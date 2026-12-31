@@ -1,18 +1,22 @@
 {
-  "total": 98,
+  "files_read": 51,
+  "total": 119,
   "by_category": {
-    "int-overflow-mul": 47,
-    "unbounded-copy": 19,
+    "strncpy-noterm": 26,
+    "unbounded-copy": 22,
     "toctou": 22,
+    "int-overflow-mul": 29,
+    "snprintf-truncation": 7,
     "format-string": 7,
-    "signed-char-compare": 3
+    "signed-char-compare": 3,
+    "uninitialized-read": 3
   },
   "hits": [
     {
-      "line": 262,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "(mntsup_t **)calloc(HASHMNT, sizeof(mntsup_t *)))) {",
+      "line": 230,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(path, buf, sz);",
       "file": "lib/dialects/linux/dmnt.c"
     },
     {
@@ -23,48 +27,6 @@
       "file": "lib/dialects/linux/dmnt.c"
     },
     {
-      "line": 202,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(Pinfo = (pxinfo_t **)calloc(PINFOBUCKS, sizeof(pxinfo_t *)))) {",
-      "file": "lib/dialects/linux/dnode.c"
-    },
-    {
-      "line": 248,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(PtyInfo = (pxinfo_t **)calloc(PINFOBUCKS, sizeof(pxinfo_t *)))) {",
-      "file": "lib/dialects/linux/dnode.c"
-    },
-    {
-      "line": 356,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "(pxinfo_t **)calloc(PINFOBUCKS, sizeof(pxinfo_t *)))) {",
-      "file": "lib/dialects/linux/dnode.c"
-    },
-    {
-      "line": 400,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "(pxinfo_t **)calloc(PINFOBUCKS, sizeof(pxinfo_t *)))) {",
-      "file": "lib/dialects/linux/dnode.c"
-    },
-    {
-      "line": 195,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "*cbf = (char *)realloc((MALLOC_P *)*cbf, len);",
-      "file": "lib/dialects/linux/dproc.c"
-    },
-    {
-      "line": 315,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(pidpath = (char *)realloc((MALLOC_P *)pidpath, pidpathl))) {",
-      "file": "lib/dialects/linux/dproc.c"
-    },
-    {
       "line": 327,
       "category": "toctou",
       "cwe": "CWE-367",
@@ -72,24 +34,10 @@
       "file": "lib/dialects/linux/dproc.c"
     },
     {
-      "line": 380,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "(char *)realloc((MALLOC_P *)tidpath, tidpathl);",
-      "file": "lib/dialects/linux/dproc.c"
-    },
-    {
       "line": 642,
       "category": "toctou",
       "cwe": "CWE-367",
       "text": "if (!lstat(path, &sb)) {",
-      "file": "lib/dialects/linux/dproc.c"
-    },
-    {
-      "line": 701,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "cp = (char *)realloc((MALLOC_P *)cp, rl);",
       "file": "lib/dialects/linux/dproc.c"
     },
     {
@@ -142,6 +90,13 @@
       "file": "lib/dialects/linux/dproc.c"
     },
     {
+      "line": 1496,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "sm = (struct saved_map *)malloc(len);",
+      "file": "lib/dialects/linux/dproc.c"
+    },
+    {
       "line": 1545,
       "category": "toctou",
       "cwe": "CWE-367",
@@ -153,13 +108,6 @@
       "category": "toctou",
       "cwe": "CWE-367",
       "text": "sv = stat(fp[6], &sb);",
-      "file": "lib/dialects/linux/dproc.c"
-    },
-    {
-      "line": 1805,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "cb = (char *)realloc((MALLOC_P *)cb, sz + 1);",
       "file": "lib/dialects/linux/dproc.c"
     },
     {
@@ -177,13 +125,6 @@
       "file": "lib/dialects/linux/dproc.c"
     },
     {
-      "line": 723,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "AX25sin = (struct ax25sin **)calloc(INOBUCKS, sizeof(struct ax25sin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
       "line": 1091,
       "category": "unbounded-copy",
       "cwe": "CWE-120",
@@ -191,108 +132,10 @@
       "file": "lib/dialects/linux/dsock.c"
     },
     {
-      "line": 1558,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "Icmpin = (struct icmpin **)calloc(INOBUCKS, sizeof(struct icmpin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 1689,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "Ipxsin = (struct ipxsin **)calloc(INOBUCKS, sizeof(struct ipxsin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 1829,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "Nlksin = (struct nlksin **)calloc(INOBUCKS, sizeof(struct nlksin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 1921,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "Packin = (struct packin **)calloc(INOBUCKS, sizeof(struct packin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2022,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "Rawsin = (struct rawsin **)calloc(INOBUCKS, sizeof(struct rawsin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2165,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "SCTPsin = (struct sctpsin **)calloc(INOBUCKS, sizeof(struct sctpsin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2251,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "a = (char *)realloc((MALLOC_P *)a, plen + len + 2);",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2281,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "id = (char *)realloc((MALLOC_P *)id, plen + len + 2);",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2313,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "lp = (char *)realloc((MALLOC_P *)lp, plen + len + 2);",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2343,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "rp = (char *)realloc((MALLOC_P *)rp, plen + len + 2);",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2383,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(la = (char *)realloc((MALLOC_P *)la,",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2414,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(ra = (char *)realloc((MALLOC_P *)ra,",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2476,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "cp = (char *)realloc((MALLOC_P *)cp, al + tl + 1);",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 2725,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "Rawsin6 = (struct rawsin **)calloc(INOBUCKS, sizeof(struct rawsin *));",
-      "file": "lib/dialects/linux/dsock.c"
-    },
-    {
-      "line": 3088,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "Uxsin = (uxsin_t **)calloc(INOBUCKS, sizeof(uxsin_t *));",
+      "line": 2483,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(al ? (cp + al) : cp, fp[i], tl);",
       "file": "lib/dialects/linux/dsock.c"
     },
     {
@@ -303,10 +146,38 @@
       "file": "lib/dialects/linux/dsock.c"
     },
     {
+      "line": 3261,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(buf, as, 8);",
+      "file": "lib/dialects/linux/dsock.c"
+    },
+    {
+      "line": 3503,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(cp, ip->la, len);",
+      "file": "lib/dialects/linux/dsock.c"
+    },
+    {
+      "line": 25,
+      "category": "snprintf-truncation",
+      "cwe": "CWE-252",
+      "text": "snprintf(slave_name, 128, \"/dev/pts/%d\", s);",
+      "file": "lib/dialects/linux/tests/pty.c"
+    },
+    {
       "line": 34,
       "category": "format-string",
       "cwe": "CWE-134",
       "text": "snprintf(TEMPLATE",
+      "file": "lib/dialects/linux/tests/ux.c"
+    },
+    {
+      "line": 34,
+      "category": "snprintf-truncation",
+      "cwe": "CWE-252",
+      "text": "snprintf(un.sun_path, 108, TEMPLATE, (long int)getpid());",
       "file": "lib/dialects/linux/tests/ux.c"
     },
     {
@@ -315,6 +186,27 @@
       "cwe": "CWE-134",
       "text": "snprintf(TEMPLATE",
       "file": "lib/dialects/linux/tests/ux.c"
+    },
+    {
+      "line": 97,
+      "category": "snprintf-truncation",
+      "cwe": "CWE-252",
+      "text": "snprintf(un.sun_path, 108, TEMPLATE, (long int)getppid());",
+      "file": "lib/dialects/linux/tests/ux.c"
+    },
+    {
+      "line": 118,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc((MALLOC_S)(sizeof(struct l_dev *) * BNdev)",
+      "file": "lib/dvch.c"
+    },
+    {
+      "line": 136,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc((MALLOC_S)(sizeof(struct l_dev *) * Ndev)",
+      "file": "lib/dvch.c"
     },
     {
       "line": 400,
@@ -387,6 +279,34 @@
       "file": "lib/dvch.c"
     },
     {
+      "line": 322,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc(sizeof(struct lsof_process) * sel_procs",
+      "file": "lib/lsof.c"
+    },
+    {
+      "line": 367,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc(sizeof(struct lsof_file) * num_files",
+      "file": "lib/lsof.c"
+    },
+    {
+      "line": 681,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc(sizeof(struct lsof_selection) * num_selections",
+      "file": "lib/lsof.c"
+    },
+    {
+      "line": 1016,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(xp, xb, xl);",
+      "file": "lib/lsof.c"
+    },
+    {
       "line": 462,
       "category": "toctou",
       "cwe": "CWE-367",
@@ -401,45 +321,31 @@
       "file": "lib/misc.c"
     },
     {
-      "line": 572,
+      "line": 682,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "if (!(UdpSt = (char **)realloc((MALLOC_P *)UdpSt, len))) {",
+      "text": "UdpSt = (char **)malloc(len);",
       "file": "lib/misc.c"
     },
     {
-      "line": 587,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(TcpSt = (char **)realloc((MALLOC_P *)TcpSt, len))) {",
+      "line": 968,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(tp, s1, len1);",
       "file": "lib/misc.c"
     },
     {
-      "line": 634,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(UdpSt = (char **)realloc((MALLOC_P *)UdpSt, len)))",
+      "line": 972,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(tp, s2, len2);",
       "file": "lib/misc.c"
     },
     {
-      "line": 638,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "if (!(TcpSt = (char **)realloc((MALLOC_P *)TcpSt, len)))",
-      "file": "lib/misc.c"
-    },
-    {
-      "line": 680,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "UdpSt = (char **)realloc((MALLOC_P *)UdpSt, len);",
-      "file": "lib/misc.c"
-    },
-    {
-      "line": 694,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "TcpSt = (char **)realloc((MALLOC_P *)TcpSt, len);",
+      "line": 976,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(tp, s3, len3);",
       "file": "lib/misc.c"
     },
     {
@@ -457,46 +363,137 @@
       "file": "lib/misc.c"
     },
     {
+      "line": 1067,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(tbuf, arg, len);",
+      "file": "lib/misc.c"
+    },
+    {
+      "line": 1080,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(abuf, lbuf, llen);",
+      "file": "lib/misc.c"
+    },
+    {
+      "line": 1131,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(ap, s1, llen);",
+      "file": "lib/misc.c"
+    },
+    {
+      "line": 1190,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc((MALLOC_S)(sizeof(char *) * Readlink_sx)",
+      "file": "lib/misc.c"
+    },
+    {
       "line": 1193,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "(char **)realloc((MALLOC_P *)Readlink_stk,",
+      "text": "realloc((MALLOC_S)(sizeof(char *) * Readlink_sx)",
       "file": "lib/misc.c"
     },
     {
       "line": 1311,
       "category": "signed-char-compare",
       "cwe": "CWE-195",
-      "text": "if (c < 0x20) {",
+      "text": "c < 0x20",
       "file": "lib/misc.c"
     },
     {
       "line": 1369,
       "category": "signed-char-compare",
       "cwe": "CWE-195",
-      "text": "if ((*sp < 0x20) || ((unsigned char)*sp == 0xff) ||",
+      "text": "*sp < 0x20",
       "file": "lib/misc.c"
     },
     {
-      "line": 1543,
+      "line": 1541,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "Dstk = (char **)realloc((MALLOC_P *)Dstk, len);",
+      "text": "Dstk = (char **)malloc(len);",
       "file": "lib/misc.c"
     },
     {
-      "line": 1643,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "new_array = realloc((MALLOC_P *)*array_ptr, (MALLOC_S)new_size);",
-      "file": "lib/misc.c"
-    },
-    {
-      "line": 61,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "(char *)realloc((MALLOC_P *)Lf->nma, (MALLOC_S)(len + nl + 2));",
+      "line": 74,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(&Lf->nma[nl + 1], cp, len);",
       "file": "lib/proc.c"
+    },
+    {
+      "line": 77,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(Lf->nma, cp, len);",
+      "file": "lib/proc.c"
+    },
+    {
+      "line": 241,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc((MALLOC_S)(sizeof(struct l_dev) * Ndev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 244,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "realloc((MALLOC_S)(sizeof(struct l_dev) * Ndev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 292,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc((MALLOC_S)(sizeof(struct l_dev) * BNdev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 295,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "realloc((MALLOC_S)(sizeof(struct l_dev) * BNdev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 336,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "realloc((MALLOC_S)(sizeof(struct l_dev) * BNdev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 339,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc((MALLOC_S)(sizeof(struct l_dev *) * BNdev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 364,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "realloc((MALLOC_S)(sizeof(struct l_dev) * Ndev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 367,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "malloc((MALLOC_S)(sizeof(struct l_dev *) * Ndev)",
+      "file": "lib/rdev.c"
+    },
+    {
+      "line": 457,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "realloc((MALLOC_S)(j * sizeof(struct l_dev *))",
+      "file": "lib/rdev.c"
     },
     {
       "line": 185,
@@ -520,10 +517,24 @@
       "file": "lib/rnam.c"
     },
     {
-      "line": 496,
+      "line": 245,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "if (!(Nchash = (struct l_nch **)calloc(Nch + Nc, sizeof(struct l_nch *)))) {",
+      "text": "nc = (KA_T *)malloc(len);",
+      "file": "lib/rnam.c"
+    },
+    {
+      "line": 420,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "realloc((MALLOC_S)(Nc * sizeof(struct l_nch))",
+      "file": "lib/rnam.c"
+    },
+    {
+      "line": 445,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(lc->nm, kc->NCACHE_NM, len);",
       "file": "lib/rnam.c"
     },
     {
@@ -531,6 +542,13 @@
       "category": "unbounded-copy",
       "cwe": "CWE-120",
       "text": "(void)strcpy(cp, lc->nm);",
+      "file": "lib/rnam.c"
+    },
+    {
+      "line": 633,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy((cp - nl), lc->nm, nl);",
       "file": "lib/rnam.c"
     },
     {
@@ -548,17 +566,24 @@
       "file": "lib/rnch.c"
     },
     {
-      "line": 503,
+      "line": 279,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "nb = (char *)realloc((MALLOC_P *)nb, na);",
+      "text": "vc = (KA_T *)malloc(len);",
       "file": "lib/rnch.c"
     },
     {
-      "line": 633,
+      "line": 537,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(cp, np, len);",
+      "file": "lib/rnch.c"
+    },
+    {
+      "line": 548,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "if (!(Nchash = (struct l_nch **)calloc(Nch + Nc, sizeof(struct l_nch *)))) {",
+      "text": "realloc((MALLOC_S)(Nc * sizeof(struct l_nch))",
       "file": "lib/rnch.c"
     },
     {
@@ -566,6 +591,13 @@
       "category": "unbounded-copy",
       "cwe": "CWE-120",
       "text": "(void)strcpy(cp, lc->nm);",
+      "file": "lib/rnch.c"
+    },
+    {
+      "line": 768,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy((cp - nl), lc->nm, nl);",
       "file": "lib/rnch.c"
     },
     {
@@ -583,17 +615,45 @@
       "file": "lib/rnmh.c"
     },
     {
-      "line": 380,
+      "line": 277,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "khp = (struct NCACHE **)realloc((MALLOC_P *)khp, len);",
+      "text": "nc = (KA_T *)malloc(len);",
       "file": "lib/rnmh.c"
     },
     {
-      "line": 579,
+      "line": 382,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "if (!(Nchash = (struct l_nch **)calloc(len, sizeof(struct l_nch *)))) {",
+      "text": "khp = (struct NCACHE **)malloc(len);",
+      "file": "lib/rnmh.c"
+    },
+    {
+      "line": 497,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(lc->nm, c.NCACHE_NM, len);",
+      "file": "lib/rnmh.c"
+    },
+    {
+      "line": 521,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(lc->nm, c.NCACHE_NM, cin);",
+      "file": "lib/rnmh.c"
+    },
+    {
+      "line": 529,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(lc->nm, c.NCACHE_NM, len);",
+      "file": "lib/rnmh.c"
+    },
+    {
+      "line": 531,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(lc->nm, nbf, len);",
       "file": "lib/rnmh.c"
     },
     {
@@ -604,25 +664,88 @@
       "file": "lib/rnmh.c"
     },
     {
-      "line": 81,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "lnc = malloc(sizeof(*lnc));",
+      "line": 707,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy((cp - nl), lc->nm, nl);",
+      "file": "lib/rnmh.c"
+    },
+    {
+      "line": 88,
+      "category": "unbounded-copy",
+      "cwe": "CWE-120",
+      "text": "memcpy(lnc->lnc_name, nc->nc_name, lnc->lnc_nlen);",
       "file": "lib/rnmt.c"
     },
     {
-      "line": 216,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "mmp = (struct mounts **)realloc((MALLOC_P *)mmp, l);",
+      "line": 185,
+      "category": "unbounded-copy",
+      "cwe": "CWE-120",
+      "text": "memcpy(*buf, lnc->lnc_name, len);",
+      "file": "lib/rnmt.c"
+    },
+    {
+      "line": 175,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(ap, path, k);",
       "file": "src/arg.c"
     },
     {
-      "line": 1479,
+      "line": 218,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "sn = (char *)realloc((MALLOC_P *)sn, l + 1);",
+      "text": "mmp = (struct mounts **)malloc(l);",
       "file": "src/arg.c"
+    },
+    {
+      "line": 588,
+      "category": "uninitialized-read",
+      "cwe": "CWE-457",
+      "text": "\"%s: -e not followed by a file system path: \\\"%s\\\"\\n\",",
+      "file": "src/arg.c"
+    },
+    {
+      "line": 592,
+      "category": "uninitialized-read",
+      "cwe": "CWE-457",
+      "text": "if (!(ec = mkstrcpy(e, (MALLOC_S *)NULL))) {",
+      "file": "src/arg.c"
+    },
+    {
+      "line": 1007,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(fp + dnl + sl, dp->d_name, dnamlen);",
+      "file": "src/arg.c"
+    },
+    {
+      "line": 1135,
+      "category": "uninitialized-read",
+      "cwe": "CWE-457",
+      "text": "(void)fprintf(stderr, \"%s: no process%s ID specified\\n\", Pn,",
+      "file": "src/arg.c"
+    },
+    {
+      "line": 1492,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(sn, p, l);",
+      "file": "src/arg.c"
+    },
+    {
+      "line": 2180,
+      "category": "unbounded-copy",
+      "cwe": "CWE-120",
+      "text": "(void)memcpy((void *)&n->a[0], (void *)he->h_addr, he->h_length);",
+      "file": "src/arg.c"
+    },
+    {
+      "line": 1187,
+      "category": "int-overflow-mul",
+      "cwe": "CWE-190",
+      "text": "realloc((MALLOC_S)(sizeof(struct seluid) * Nuid)",
+      "file": "src/main.c"
     },
     {
       "line": 1245,
@@ -639,24 +762,24 @@
       "file": "src/main.c"
     },
     {
-      "line": 1354,
+      "line": 1352,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "slp = (struct lproc **)realloc((MALLOC_P *)slp, len);",
+      "text": "slp = (struct lproc **)malloc(len);",
       "file": "src/main.c"
     },
     {
       "line": 174,
       "category": "signed-char-compare",
       "cwe": "CWE-195",
-      "text": "else if (val < 0x20)",
+      "text": "val < 0x20",
       "file": "src/print.c"
     },
     {
-      "line": 531,
+      "line": 529,
       "category": "int-overflow-mul",
       "cwe": "CWE-190",
-      "text": "hc = (struct hostcache *)realloc((MALLOC_P *)hc, len);",
+      "text": "hc = (struct hostcache *)malloc(len);",
       "file": "src/print.c"
     },
     {
@@ -674,6 +797,41 @@
       "file": "src/print.c"
     },
     {
+      "line": 1804,
+      "category": "strncpy-noterm",
+      "cwe": "CWE-170",
+      "text": "(void)strncpy(upn->nm, pw->pw_name, LOGINML);",
+      "file": "src/print.c"
+    },
+    {
+      "line": 1921,
+      "category": "snprintf-truncation",
+      "cwe": "CWE-252",
+      "text": "snprintf(num_buf, sizeof(num_buf), \"%d\", Lf->fd_num);",
+      "file": "src/print.c"
+    },
+    {
+      "line": 1954,
+      "category": "snprintf-truncation",
+      "cwe": "CWE-252",
+      "text": "snprintf(buf, sizeof(buf), \"0x%lx\", ul);",
+      "file": "src/print.c"
+    },
+    {
+      "line": 1962,
+      "category": "snprintf-truncation",
+      "cwe": "CWE-252",
+      "text": "snprintf(buf, sizeof(buf), \"0x%lx\", ul);",
+      "file": "src/print.c"
+    },
+    {
+      "line": 2012,
+      "category": "snprintf-truncation",
+      "cwe": "CWE-252",
+      "text": "snprintf(buf, sizeof(buf), \"UNKNOWN_TCP_STATE_%d\", s);",
+      "file": "src/print.c"
+    },
+    {
       "line": 2354,
       "category": "format-string",
       "cwe": "CWE-134",
@@ -681,17 +839,10 @@
       "file": "src/print.c"
     },
     {
-      "line": 2414,
-      "category": "int-overflow-mul",
-      "cwe": "CWE-190",
-      "text": "*bp = (char *)realloc((MALLOC_P *)*bp, (MALLOC_S)sz);",
-      "file": "src/print.c"
-    },
-    {
       "line": 408,
       "category": "format-string",
       "cwe": "CWE-134",
-      "text": "fprintf(#    if defined(HASMOPT)\n#        if defined(HASMNTSUP)\n                      \" [+|-m [m]]\"\n#        else  /* !d",
+      "text": "fprintf(#    if defined(HASMOPT)\n#        if defined(HASMNTSUP)\n                      \" [+|-m [m]]\"\n#        else       ",
       "file": "src/usage.c"
     }
   ]

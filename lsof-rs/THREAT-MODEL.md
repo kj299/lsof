@@ -1284,6 +1284,39 @@ given to `-D b` or `-D u` is never created or truncated, one given to `-D r`
 never opened, and `LSOFDEVCACHE` and `LSOFPERSDCPATH` are not read
 (DIVERGENCES 148, a decision).
 
+## 2b. Resource bounds
+
+Every size another local user, or the caller's own argument list, can choose, and
+how lsof-rs's cost may grow with it (1 = linear). `differential/scale_gate.py`
+makes each size as a live fixture and runs the kit's `scale_check.py` on it;
+its `AXES` table holds these exponents, so the two change together. It runs in
+the differential job. The measurements are of 2026-12-31, both binaries on one
+machine, times above start-up.
+
+| Size axis | Command | Time n^ | Memory n^ | Measured, C / lsof-rs |
+|---|---|---|---|---|
+| descriptors one process holds | `-p PID` | 1 | 1 | n^1.07 / n^1.02 |
+| UDP sockets one process holds | `-a -i -p PID` | 1 | 1 | n^1.51 / n^1.17 |
+| files one process has mapped | `-p PID` | 1 | 1 | n^1.01 / n^1.08 |
+| threads of one process | `-a -K -p PID` | **2** | 1 | n^1.89 / n^1.84 |
+| pipes one process holds, with their ends looked for | `+E -p PID` | 1 | 1 | n^1.14 / n^1.02 |
+| path arguments | `NAME...` | 1 | 1 | n^1.00 / n^0.99 |
+| ids given to `-p` | `-p N,N,...` | 1 | 1 | n^1.78 / n^1.04 |
+| entries of a directory | `+d DIR` | 1 | 1 | n^0.98 / n^0.98 |
+
+**`-K` is quadratic, in the C and here, and this is declared, not fixed.** A
+thread's `/proc/PID/task/TID/maps` and `fd` list the whole process, and each is
+read once per thread, so any local user who starts 2,000 threads makes an
+`lsof -K` that selects them take three seconds, and 20,000 some five minutes by
+the same growth. Without `-K` threads cost nothing. The threads of a process
+share one address space, so reading `maps` once per process would remove much of
+it; that is open work.
+
+Memory never passed twice the start-up peak except under `+d` with 64,000
+entries, so for the other rows the gate bounds the amount, not a rate. Not
+scaled: the number of processes on the host (`resource_gate.py` compares both
+at 400), mounts, and anything on Windows or FreeBSD.
+
 ## 3. Privilege transitions
 
 **Linux: there are none.** This is the single largest security difference from
@@ -1510,7 +1543,24 @@ The first run produced **113** hits. Triaging them found a fifth of the output w
 text that never executes, so the scanner was fixed before the numbers were written
 down (§6d) — the report above is the post-fix run, **98** hits.
 
-**28 of those are in code this platform does not compile.** Verified in the headers
+**Re-run 2026-12-31** with the scanner brought from the kit's primary line
+(porting-kit LESSONS #092), which reads more shapes: the committed report is that
+run, **119** hits in 51 files, 75 of them in code Linux compiles. The triage below
+is of the 98; every hit that run added, and none it dropped, was read:
+
+- it no longer reports 46 of the 47 `int-overflow-mul` hits: `calloc`, which
+  checks its own product, and `realloc` of one size. Those were all false here;
+- `int-overflow-mul`, products written `sizeof` first, or computed a line
+  before: **0 confirmed.** Each counts entries lsof already holds in memory, or
+  arguments it was given, so on a 64-bit build the product cannot wrap;
+- `strncpy-noterm`: **0 confirmed.** Each writes the terminator itself, on the
+  next line or, in `mkstrcat()`, after the last part;
+- `uninitialized-read`, 3 in `src/arg.c`: **false**, all of function parameters;
+- `snprintf-truncation`: **0 confirmed.** Each prints one integer;
+- `unbounded-copy`, one more: `src/arg.c:2180`, a `memcpy` of an IPv6 address
+  whose length is checked two lines above. **False.**
+
+**28 of the 98 are in code this platform does not compile.** Verified in the headers
 rather than assumed:
 
 - `lib/dvch.c` — the whole body is inside `#if defined(HASDCACHE)`, and

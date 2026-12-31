@@ -4,6 +4,9 @@
     "lsof-backend-linux": "unsafe_audited",
     "lsof-backend-windows": "unsafe_audited",
     "lsof-cli": "unsafe_audited",
-    "lsof-core": "unsafe_audited"
+    "lsof-core": "unsafe_audited",
+    "lsof-ctype": "differential",
+    "lsof-getpw": "differential",
+    "lsof-sigpipe": "differential"
   }
 }

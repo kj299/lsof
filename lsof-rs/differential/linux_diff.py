@@ -9,7 +9,8 @@ against one fixture process at the same instant, and diff through the kit's
 by hand; this makes it a gate.
 
 Why a wrapper at all: the kit's runner has no per-case fixture hook (a case has
-argv, stdin or stdin_b64, env, timeout, cwd, keep_whitespace and with_stderr),
+argv, stdin or stdin_b64, env, timeout, cwd, keep_whitespace, with_stderr and
+silent, which a case that prints nothing on either side must say),
 and lsof's interesting behavior is about *which process* it is pointed at. So
 this script stands up self-owned fixture processes, substitutes their PIDs,
 paths and port into the matrix, and hands the rendered matrix to the kit runner
