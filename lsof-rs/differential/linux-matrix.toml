@@ -6595,14 +6595,16 @@ env = { LC_ALL = "C" }
 with_stderr = true
 
 [[case]]
+# Fixture D's é is a letter after the last TAB, but in no C locale.
 name = "rx-locale-c-no-letter-past-ascii"
-args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/[^[:alpha:]]z$/']
+args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/[[:blank:]][^[:alpha:]]*z$/']
 env = { LC_ALL = "C" }
 with_stderr = true
 
 [[case]]
+# Fixture D's name ends in TAB, é, U+009B and z: four bytes, two characters.
 name = "rx-locale-unknown-two-bytes-a-letter"
-args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/h.*[[:print:]]..z$/']
+args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/[[:cntrl:]]....z$/']
 env = { LC_ALL = "no_SUCH.locale" }
 with_stderr = true
 
@@ -6610,7 +6612,7 @@ with_stderr = true
 # Beside a byte that is no character glibc takes its number for the
 # character's: 0xfe is a letter, so no word begins after it.
 name = "rx-locale-utf8-word-beside-a-stray-byte"
-args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/\bname/']
+args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/\Bname/']
 env = { LC_ALL = "C.UTF-8" }
 with_stderr = true
 
