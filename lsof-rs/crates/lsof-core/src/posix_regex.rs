@@ -16,10 +16,15 @@
 //! leftmost-longest rule and the crate's leftmost-first rule pick different
 //! matches but agree on whether there is one.
 //!
-//! What is read is the C's reading under a UTF-8 locale, the one lsof-rs
-//! takes everywhere, and `C.UTF-8`'s where locales differ (a range's ends
-//! are ASCII there, and there are no collating symbols but a character
-//! itself). The `regex` crate is linear in the command and in the compiled
+//! What is read is the C's reading under the locale `LC_ALL`, `LC_CTYPE`
+//! or `LANG` names. Under UTF-8 it is written here as below; under any
+//! other charset, and under the few UTF-8 locales with a rule of their own
+//! for a case or a class, by what the C library says of each character
+//! (`local.rs`). `LC_COLLATE` is "C" in all of them, as the C lsof never
+//! sets it (a range's ends are single bytes, and there are no collating
+//! symbols but a byte itself).
+//!
+//! The `regex` crate is linear in the command and in the compiled
 //! program, and the program is bounded ([`SIZE_LIMIT`], [`NEST_LIMIT`]).
 //! What it cannot run (a back-reference) or will not (past [`COST_LIMIT`]
 //! or [`SIZE_LIMIT`]) lsof-rs's own engine answers (`engine.rs`): without a
@@ -32,10 +37,14 @@ use std::fmt::Write as _;
 mod engine;
 mod freebsd;
 mod freebsd_case;
+mod local;
 mod towupper;
+
+use std::sync::Arc;
 
 use engine::{Look, Node, Tree, UnitSpec};
 pub use engine::{ORACLE_COMMAND_MAX, OWN_COMMAND_MAX, SEARCH_BUDGET, SEARCH_MEMORY};
+pub use local::{ByteInfo, Charset, Encoded, Multibyte, WideChar, CLASSES, ENCODED_MAX};
 
 /// Whose `regcomp()` an expression is read by: the C's libc on the
 /// platform lsof-rs is built for. glibc's grammar (and its GNU operators,
@@ -217,6 +226,25 @@ const SMALL_CLASS_COST: u64 = 1 << 6;
 enum Item {
     Char(char),
     Byte(u8),
+    /// Under a locale that is not plain UTF-8 (`local.rs`), a character of
+    /// more bytes than one, by its place in [`Local::wide`]. There `Char`
+    /// is an ASCII character, and `Byte` any other of one byte, or one that
+    /// is no character. (By FreeBSD's grammar every byte of a single-byte
+    /// charset is the `Char` of its number, as its `wchar_t` is.)
+    Wide(u32),
+}
+
+/// What the parser keeps under a locale that is not plain UTF-8.
+struct Local {
+    charset: Arc<Charset>,
+    /// The characters of more bytes than one that the expression holds.
+    wide: Vec<Encoded>,
+    /// The expression as typed, beside [`Parser::items`], which `REG_ICASE`
+    /// has put in upper case.
+    typed: Vec<Item>,
+    /// Whether upper case took other bytes than what was typed somewhere
+    /// (glibc's `offsets_needed`).
+    moved: bool,
 }
 
 impl Item {
@@ -232,7 +260,8 @@ impl Item {
     fn len(self) -> usize {
         match self {
             Item::Char(c) => c.len_utf8(),
-            Item::Byte(_) => 1,
+            // A character of more bytes is counted by [`Parser::item_len`].
+            Item::Byte(_) | Item::Wide(_) => 1,
         }
     }
 }
@@ -305,6 +334,8 @@ enum Elem {
     Sb(Item),
     /// A character past ASCII.
     Mb(char),
+    /// The same under a locale that is not plain UTF-8.
+    Wide(Encoded),
     Coll(Vec<Item>),
     Equiv(Vec<Item>),
     Class(Vec<Item>),
@@ -341,7 +372,22 @@ pub struct Translated {
     /// grammar writes each case set out itself (`freebsd.rs`), and compares
     /// a back-reference byte for byte, so the engines fold nothing there.
     fold: bool,
+    /// The charset of a locale that is not plain UTF-8, and whether the
+    /// command is put in its upper case.
+    local: Option<(LocalCharset, bool)>,
 }
+
+/// A [`Charset`], the same as another where it is that one.
+#[derive(Clone, Debug)]
+struct LocalCharset(Arc<Charset>);
+
+impl PartialEq for LocalCharset {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for LocalCharset {}
 
 struct Parser {
     items: Vec<Item>,
@@ -355,6 +401,8 @@ struct Parser {
     /// What the expression asks of the engine so far ([`COST_LIMIT`]).
     cost: u64,
     tree: Tree,
+    /// Under a locale that is not plain UTF-8.
+    local: Option<Local>,
     /// FreeBSD's grammar's own state (`freebsd.rs`).
     fb: freebsd::State,
 }
@@ -372,7 +420,22 @@ pub fn translate_in(
     extended: bool,
     icase: bool,
 ) -> Result<Translated, RegexError> {
+    translate_under(dialect, None, expression, extended, icase)
+}
+
+/// [`translate_in`], under a locale that is not plain UTF-8 where there is
+/// a `charset`.
+fn translate_under(
+    dialect: Dialect,
+    charset: Option<&Arc<Charset>>,
+    expression: &[u8],
+    extended: bool,
+    icase: bool,
+) -> Result<Translated, RegexError> {
     let mut p = Parser::new(expression, extended, icase);
+    if let Some(charset) = charset {
+        p.read_under(charset, dialect, expression);
+    }
     let tree = match dialect {
         Dialect::Glibc => {
             p.fetch(true);
@@ -399,8 +462,90 @@ impl Parser {
             by_chars: icase,
             cost: 0,
             tree: Tree::default(),
+            local: None,
             fb: freebsd::State::default(),
         }
+    }
+
+    /// Read `expression` again, by `charset`.
+    fn read_under(&mut self, charset: &Arc<Charset>, dialect: Dialect, expression: &[u8]) {
+        let characters = charset.characters(expression);
+        let mut wide = Vec::new();
+        let mut item = |c: &Encoded| match *c.bytes() {
+            [b] if b.is_ascii() || (dialect == Dialect::FreeBsd && charset.byte(b).single) => {
+                Item::Char(char::from(b))
+            }
+            [b] => Item::Byte(b),
+            _ => {
+                wide.push(*c);
+                Item::Wide(u32::try_from(wide.len().saturating_sub(1)).unwrap_or(u32::MAX))
+            }
+        };
+        let typed: Vec<Item> = characters.iter().map(|c| item(&c.typed)).collect();
+        // FreeBSD's grammar writes each case out itself.
+        let upper = self.icase && dialect == Dialect::Glibc;
+        if upper {
+            self.items = characters.iter().map(|c| item(&c.upper)).collect();
+        } else {
+            self.items.clone_from(&typed);
+        }
+        let moved = upper
+            && characters
+                .iter()
+                .any(|c| c.typed.bytes().len() != c.upper.bytes().len());
+        // By characters, where they may be longer than a byte and are not
+        // UTF-8's (`optimize_utf8()`); where each is a byte it is the same.
+        self.by_chars |= !charset.is_utf8();
+        self.local = Some(Local {
+            charset: Arc::clone(charset),
+            wide,
+            typed,
+            moved,
+        });
+    }
+
+    /// How many bytes an item took.
+    fn item_len(&self, item: Item) -> usize {
+        match self.encoded(item) {
+            Some(c) => c.bytes().len(),
+            None => item.len(),
+        }
+    }
+
+    /// The character of more bytes than one an item is.
+    fn encoded(&self, item: Item) -> Option<Encoded> {
+        let Item::Wide(i) = item else {
+            return None;
+        };
+        self.local.as_ref()?.wide.get(i as usize).copied()
+    }
+
+    /// A character of a class's name: as it was typed, also under
+    /// `REG_ICASE` (`re_string_fetch_byte_case()`).
+    fn as_named(&self, i: usize) -> Option<Item> {
+        match &self.local {
+            Some(local) => local.typed.get(i).copied(),
+            None => self.at(i),
+        }
+    }
+
+    /// The character after a backslash: as it was typed, also under
+    /// `REG_ICASE` (`re_string_peek_byte_case()`), but where its upper case
+    /// takes more bytes than one, or an upper case of another length has
+    /// come before.
+    fn as_typed(&self, i: usize) -> Option<Item> {
+        let item = self.at(i)?;
+        let Some(local) = &self.local else {
+            return Some(item);
+        };
+        let typed = local.typed.get(i).copied()?;
+        let keep = matches!(item, Item::Wide(_)) || (local.moved && typed.ascii().is_none());
+        Some(if keep { item } else { typed })
+    }
+
+    /// One character or byte under a locale that is not plain UTF-8.
+    fn local_unit(&mut self, unit: local::Unit) -> Frag {
+        self.atom(String::new(), Node::Local(Arc::new(unit)))
     }
 
     /// The expression read, `tree` its root, as the engines take it.
@@ -424,7 +569,8 @@ impl Parser {
             root: tree.map(|t| t.node),
             tree: p.tree,
             cost: p.cost,
-            fold: icase,
+            fold: icase && p.local.is_none(),
+            local: p.local.map(|l| (LocalCharset(l.charset), icase)),
         })
     }
 }
@@ -441,6 +587,8 @@ fn literal_text(item: Item) -> String {
         Item::Byte(b) => {
             let _ = write!(s, "(?-u:\\x{b:02X})");
         }
+        // Never written for the `regex` crate ([`Parser::literal`]).
+        Item::Wide(_) => s.push_str(NOTHING),
     }
     s
 }
@@ -506,7 +654,22 @@ impl Parser {
         self.atom(s, Node::Unit(spec))
     }
 
+    /// `.`: every character.
+    fn any(&mut self) -> Frag {
+        if self.local.is_some() {
+            return self.local_unit(local::Unit::Any);
+        }
+        self.unit(".".to_string())
+    }
+
     fn literal(&mut self, item: Item) -> Frag {
+        if self.local.is_some() {
+            let encoded = self.encoded(item).or_else(|| {
+                let b = single_byte_of(item)?;
+                Encoded::new(&[b], u32::from(b), 0)
+            });
+            return self.local_unit(local::Unit::Literal(encoded.unwrap_or_default()));
+        }
         self.unit(literal_text(item))
     }
 
@@ -529,7 +692,7 @@ impl Parser {
         let x = self.extended;
         let tok = |kind, lit| Token { kind, lit };
         if item.ascii() == Some(b'\\') {
-            let Some(next) = self.at(pos.saturating_add(1)) else {
+            let Some(next) = self.as_typed(pos.saturating_add(1)) else {
                 return (tok(Kind::BackSlash, item), 1);
             };
             let kind = match next.ascii() {
@@ -554,7 +717,8 @@ impl Parser {
                 // glibc compares the letter as typed with a command it has
                 // put in upper case, so under `REG_ICASE` an escaped small
                 // letter matches nothing (`\z` neither `z` nor `Z`).
-                Some(b'a'..=b'z') if self.icase => Kind::Never,
+                // (Under a locale of its own the comparison says so itself.)
+                Some(b'a'..=b'z') if self.icase && self.local.is_none() => Kind::Never,
                 _ => Kind::Char,
             };
             return (tok(kind, next), 2);
@@ -686,7 +850,7 @@ impl Parser {
         let x = self.extended;
         let lit = self.token.lit;
         self.charge(1);
-        let mut tree = match self.token.kind {
+        let tree = match self.token.kind {
             Kind::Char | Kind::CloseDup => Some(self.literal(lit)),
             Kind::OpenSub => Some(self.parse_sub_exp(nest.saturating_add(1))?),
             Kind::OpenBracket => Some(self.parse_bracket_exp()?),
@@ -733,7 +897,7 @@ impl Parser {
             Kind::Period => {
                 // Every character: more of a program than one is.
                 self.charge(1);
-                Some(self.unit(".".to_string()))
+                Some(self.any())
             }
             Kind::Never => Some(self.atom(NOTHING.to_string(), Node::Unit(UnitSpec::default()))),
             Kind::Word | Kind::NotWord | Kind::Space | Kind::NotSpace => {
@@ -749,6 +913,20 @@ impl Parser {
                     }
                 };
                 let not = matches!(self.token.kind, Kind::NotWord | Kind::NotSpace);
+                if let Some(local) = &self.local {
+                    // `build_charclass_op()`.
+                    let mut list = local::List::default();
+                    if matches!(self.token.kind, Kind::Word | Kind::NotWord) {
+                        list.class(&local.charset, local::ALNUM);
+                        list.byte(b'_');
+                    } else {
+                        list.class(&local.charset, local::SPACE);
+                    }
+                    let unit = list.done(&local.charset, not);
+                    let frag = self.local_unit(unit);
+                    self.fetch(false);
+                    return self.repetitions(Some(frag));
+                }
                 let spec = UnitSpec {
                     negated: not,
                     sets: vec![format!("[{set}]")],
@@ -760,6 +938,12 @@ impl Parser {
             Kind::BackSlash => return Err(RegexError::Escape),
         };
         self.fetch(false);
+        self.repetitions(tree)
+    }
+
+    /// The repetitions after an atom.
+    fn repetitions(&mut self, mut tree: Option<Frag>) -> Result<Option<Frag>, RegexError> {
+        let x = self.extended;
         while matches!(
             self.token.kind,
             Kind::Star | Kind::Plus | Kind::Question | Kind::OpenDup
@@ -950,7 +1134,9 @@ impl Parser {
         };
         // Under `REG_ICASE` glibc parses the expression in upper case.
         let item = match item {
-            Item::Char(c) if self.icase => Item::Char(c.to_ascii_uppercase()),
+            Item::Char(c) if self.icase && self.local.is_none() => {
+                Item::Char(c.to_ascii_uppercase())
+            }
             other => other,
         };
         let tok = |kind, c| BrToken { kind, c };
@@ -982,6 +1168,9 @@ impl Parser {
         let mut own = String::new();
         let mut classes = Vec::new();
         let mut complex = false;
+        // The list under a locale that is not plain UTF-8.
+        let charset = self.local.as_ref().map(|l| Arc::clone(&l.charset));
+        let mut list = local::List::default();
         let (mut token, mut len) = self.peek_bracket();
         if token.kind == BrKind::End {
             return Err(RegexError::BadPattern);
@@ -1031,9 +1220,22 @@ impl Parser {
             match (start, end) {
                 (start, Some(end)) => {
                     complex = true;
-                    self.range(&mut set, &start, &end)?;
+                    let (lo, hi) = self.range(&start, &end)?;
+                    push_char(&mut set, char::from(lo));
+                    set.push('-');
+                    push_char(&mut set, char::from(hi));
+                    if let Some(charset) = &charset {
+                        list.range(charset, lo, hi);
+                    }
+                }
+                (Elem::Wide(c), None) => {
+                    complex = true;
+                    list.character(&c);
                 }
                 (Elem::Sb(item), None) => {
+                    if let Some(b) = single_byte_of(item) {
+                        list.byte(b);
+                    }
                     // A byte that is no character is in no list.
                     if let Some(b) = item.ascii() {
                         push_char(&mut set, char::from(b));
@@ -1047,14 +1249,27 @@ impl Parser {
                     // `C.UTF-8` has no equivalence classes and no collating
                     // symbols: a single byte names itself, and nothing else
                     // is a name.
-                    match single_byte(&name).ok_or(RegexError::Collate)? {
-                        Item::Char(c) => push_char(&mut set, c),
-                        Item::Byte(_) => {}
+                    let item = single_byte(&name).ok_or(RegexError::Collate)?;
+                    if let Item::Char(c) = item {
+                        push_char(&mut set, c);
+                    }
+                    if let Some(b) = single_byte_of(item) {
+                        list.byte(b);
                     }
                 }
                 (Elem::Class(name), None) => {
                     complex = true;
-                    let name: Vec<u8> = name.iter().filter_map(|i| i.ascii()).collect();
+                    // A name with a character past ASCII names no class.
+                    let name: Option<Vec<u8>> = name.iter().map(|i| i.ascii()).collect();
+                    let name = name.ok_or(RegexError::CharClass)?;
+                    if let Some(charset) = &charset {
+                        let name = match &name[..] {
+                            b"upper" | b"lower" if self.icase => b"alpha",
+                            other => other,
+                        };
+                        let bit = local::class_bit(name, true).ok_or(RegexError::CharClass)?;
+                        list.class(charset, bit);
+                    }
                     let class = class_set(&name, self.icase).ok_or(RegexError::CharClass)?;
                     self.charge(class_cost(&name));
                     let _ = write!(set, "[{class}]");
@@ -1075,6 +1290,9 @@ impl Parser {
         }
         self.pos = self.pos.saturating_add(len);
         self.by_chars |= complex;
+        if let Some(charset) = &charset {
+            return Ok(self.local_unit(list.done(charset, non_match)));
+        }
         let s = match (non_match, set.is_empty()) {
             (false, false) => format!("[{set}]"),
             (true, false) => format!("[^{set}]"),
@@ -1101,6 +1319,10 @@ impl Parser {
         len: usize,
         accept_hyphen: bool,
     ) -> Result<Elem, RegexError> {
+        if let Some(c) = self.at(self.pos).and_then(|i| self.encoded(i)) {
+            self.pos = self.pos.saturating_add(1);
+            return Ok(Elem::Wide(c));
+        }
         if let Some(Item::Char(c)) = self.at(self.pos) {
             if !c.is_ascii() {
                 self.pos = self.pos.saturating_add(1);
@@ -1131,11 +1353,18 @@ impl Parser {
             return Err(RegexError::Bracket);
         }
         loop {
-            let Some(item) = self.at(self.pos) else {
+            // A class is named as typed, the rest as the expression is read.
+            let item = if token.kind == BrKind::OpenClass {
+                self.as_named(self.pos)
+            } else {
+                self.at(self.pos)
+            };
+            let Some(item) = item else {
                 return Err(RegexError::Bracket);
             };
+            let item_len = self.item_len(item);
             // glibc counts bytes, and checks before each.
-            if bytes.saturating_add(item.len()) > BRACKET_NAME_MAX {
+            if bytes.saturating_add(item_len) > BRACKET_NAME_MAX {
                 return Err(RegexError::Bracket);
             }
             self.pos = self.pos.saturating_add(1);
@@ -1145,7 +1374,7 @@ impl Parser {
             if item.ascii() == delim && next.ascii() == Some(b']') {
                 break;
             }
-            bytes = bytes.saturating_add(item.len());
+            bytes = bytes.saturating_add(item_len);
             // A class is named in the case it was typed; the rest, under
             // `REG_ICASE`, in upper case.
             name.push(match item {
@@ -1167,7 +1396,7 @@ impl Parser {
     /// value for its place, a byte that is no character too, and a character
     /// past ASCII has none (measured: `[a-\xa9]` is U+0061 to U+00A9, and
     /// `[a-é]` is `Invalid collation character`).
-    fn range(&self, set: &mut String, start: &Elem, end: &Elem) -> Result<(), RegexError> {
+    fn range(&self, start: &Elem, end: &Elem) -> Result<(u8, u8), RegexError> {
         let is_class = |e: &Elem| matches!(e, Elem::Class(_) | Elem::Equiv(_));
         if is_class(start) || is_class(end) {
             return Err(RegexError::Range);
@@ -1178,10 +1407,7 @@ impl Parser {
                 Elem::Coll(name) => single_byte(name),
                 _ => None,
             };
-            item.map(|item| match item {
-                Item::Char(c) => c,
-                Item::Byte(b) => char::from(b),
-            })
+            item.and_then(single_byte_of)
         };
         let (Some(lo), Some(hi)) = (seq(start), seq(end)) else {
             return Err(RegexError::Collate);
@@ -1189,10 +1415,25 @@ impl Parser {
         if lo > hi {
             return Err(RegexError::Range);
         }
-        push_char(set, lo);
-        set.push('-');
-        push_char(set, hi);
-        Ok(())
+        Ok((lo, hi))
+    }
+}
+
+/// Whether glibc may read a word operator in `expression`.
+fn word_operator(expression: &[u8]) -> bool {
+    expression
+        .windows(2)
+        .any(|w| matches!(w, [b'\\', b'b' | b'B' | b'<' | b'>']))
+}
+
+/// The byte an item is, where it is one: below 0x80 in a UTF-8 expression
+/// for a character, and any byte by FreeBSD's grammar under a single-byte
+/// charset.
+fn single_byte_of(item: Item) -> Option<u8> {
+    match item {
+        Item::Char(c) => u8::try_from(u32::from(c)).ok(),
+        Item::Byte(b) => Some(b),
+        Item::Wide(_) => None,
     }
 }
 
@@ -1231,6 +1472,8 @@ pub struct CommandRegex {
     extended: bool,
     icase: bool,
     dialect: Dialect,
+    /// The locale it was read by, where that is not plain UTF-8.
+    charset: Option<LocalCharset>,
     matcher: Matcher,
     /// What it answered for the commands asked so far: a command is
     /// asked about once for each time it is selected or located, and many
@@ -1252,6 +1495,7 @@ impl PartialEq for CommandRegex {
                 other.icase,
                 other.dialect,
             )
+            && self.charset == other.charset
     }
 }
 
@@ -1271,9 +1515,11 @@ enum Matcher {
 impl CommandRegex {
     /// Compile `expression`, the text between the slashes, as the C's
     /// `regcomp()` would ([`Dialect::HOST`]): extended or basic, and with
-    /// `REG_ICASE` or without.
+    /// `REG_ICASE` or without, in the environment's locale where the C
+    /// library answers for it ([`crate::set_ctype`]).
     pub fn new(expression: &[u8], extended: bool, icase: bool) -> Result<Self, RegexError> {
-        Self::new_in(Dialect::HOST, expression, extended, icase)
+        let charset = crate::render::charset().filter(|c| !c.plain || word_operator(expression));
+        Self::new_under(Dialect::HOST, charset.as_ref(), expression, extended, icase)
     }
 
     /// [`Self::new`], by `dialect`'s grammar.
@@ -1283,7 +1529,19 @@ impl CommandRegex {
         extended: bool,
         icase: bool,
     ) -> Result<Self, RegexError> {
-        Self::compile(dialect, expression, extended, icase, false)
+        Self::compile(dialect, None, expression, extended, icase, false)
+    }
+
+    /// [`Self::new_in`], under the locale `charset` is of; under plain
+    /// UTF-8 for `None`.
+    pub fn new_under(
+        dialect: Dialect,
+        charset: Option<&Arc<Charset>>,
+        expression: &[u8],
+        extended: bool,
+        icase: bool,
+    ) -> Result<Self, RegexError> {
+        Self::compile(dialect, charset, expression, extended, icase, false)
     }
 
     /// [`Self::new`], with lsof-rs's own engine whatever the expression
@@ -1302,17 +1560,18 @@ impl CommandRegex {
         extended: bool,
         icase: bool,
     ) -> Result<Self, RegexError> {
-        Self::compile(dialect, expression, extended, icase, true)
+        Self::compile(dialect, None, expression, extended, icase, true)
     }
 
     fn compile(
         dialect: Dialect,
+        charset: Option<&Arc<Charset>>,
         expression: &[u8],
         extended: bool,
         icase: bool,
         own: bool,
     ) -> Result<Self, RegexError> {
-        let translated = translate_in(dialect, expression, extended, icase)?;
+        let translated = translate_under(dialect, charset, expression, extended, icase)?;
         // The crate first, where it can: it is linear in the command. A
         // back-reference it has not; past the cost limit it is not asked,
         // and past the size limit it refuses (and the translator writes
@@ -1322,7 +1581,8 @@ impl CommandRegex {
             .nodes
             .iter()
             .any(|n| matches!(n, Node::BackRef(_)));
-        let regex = if own || back_references || translated.cost > COST_LIMIT {
+        let local = translated.local.is_some();
+        let regex = if own || local || back_references || translated.cost > COST_LIMIT {
             None
         } else {
             regex::bytes::RegexBuilder::new(&translated.pattern)
@@ -1342,6 +1602,7 @@ impl CommandRegex {
                 translated.root,
                 translated.by_chars,
                 translated.fold,
+                translated.local.map(|(charset, upper)| (charset.0, upper)),
             )?)),
         };
         Ok(Self {
@@ -1349,6 +1610,7 @@ impl CommandRegex {
             extended,
             icase,
             dialect,
+            charset: charset.map(|c| LocalCharset(Arc::clone(c))),
             matcher,
             answers: std::sync::Arc::default(),
         })

@@ -1,5 +1,6 @@
 //! What the C library says of a character in the locale the environment
-//! names: `mbrtowc(3)`, `iswprint(3)` and `isprint_l(3)`.
+//! names: `mbrtowc(3)`, `iswprint(3)` and `isprint_l(3)`, and for
+//! `-c /regex/` its classes and its upper case.
 //!
 //! The C lsof calls `setlocale(LC_CTYPE, "")` when it starts
 //! (`src/main.c:190`), and `safestrprt()` (`lib/misc.c:1385-1453`) then asks
@@ -10,6 +11,11 @@
 //! which lsof-rs asks the same questions, kept out of `lsof-core`,
 //! `lsof-cli` and `lsof-backend-linux`, which stay `#![forbid(unsafe_code)]`
 //! (DIVERGENCES 187).
+//!
+//! `-c /regex/` is read in the same locale by the C's `regcomp()` and
+//! `regexec()`, which ask `isalpha()` and the rest of a byte, `iswctype()`
+//! of a longer character, and `toupper()` or `towupper()` under `REG_ICASE`:
+//! [`Locale::byte`] and [`Locale::character`] (DIVERGENCES 38).
 //!
 //! # Not the C's calls, but their answers
 //!
@@ -63,7 +69,32 @@ mod sys {
     #[cfg(target_os = "freebsd")]
     type Wint = c_int;
 
+    /// `wctype_t`, an `unsigned long` in all three.
+    type Class = std::ffi::c_ulong;
+
+    /// The longest `wcrtomb()` writes: `MB_LEN_MAX`, 16 in glibc, less
+    /// elsewhere.
+    pub const ENCODED: usize = 16;
+
     extern "C" {
+        fn wcrtomb(s: *mut c_char, wc: libc::wchar_t, state: *mut State) -> libc::size_t;
+        fn btowc(c: c_int) -> Wint;
+        fn towupper(wc: Wint) -> Wint;
+        fn wctype(name: *const c_char) -> Class;
+        fn iswctype(wc: Wint, class: Class) -> c_int;
+        fn toupper_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn tolower_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isalpha_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isalnum_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isupper_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn islower_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isdigit_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isxdigit_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isspace_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isblank_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn iscntrl_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn isgraph_l(c: c_int, locale: libc::locale_t) -> c_int;
+        fn ispunct_l(c: c_int, locale: libc::locale_t) -> c_int;
         fn mbrtowc(
             wc: *mut libc::wchar_t,
             s: *const c_char,
@@ -73,6 +104,15 @@ mod sys {
         fn iswprint(wc: Wint) -> c_int;
         fn isprint_l(c: c_int, locale: libc::locale_t) -> c_int;
     }
+
+    /// `isalpha_l()` and the rest.
+    type OfByte = unsafe extern "C" fn(c_int, libc::locale_t) -> c_int;
+
+    /// The twelve a byte is asked, in the order of [`super::CLASSES`].
+    const OF_BYTE: [OfByte; 12] = [
+        isalpha_l, isalnum_l, isupper_l, islower_l, isdigit_l, isxdigit_l, isspace_l, isblank_l,
+        iscntrl_l, isprint_l, isgraph_l, ispunct_l,
+    ];
 
     /// The type a `locale_t` points at.
     type Object = std::ffi::c_void;
@@ -146,6 +186,94 @@ mod sys {
             unsafe { isprint_l(c_int::from(b), handle) != 0 }
         }
 
+        /// `isalpha(b)` and the rest as bits, `toupper(b)` and
+        /// `tolower(b)`, as they are after `setlocale()`.
+        pub fn byte(&self, b: u8) -> (u32, u8, u8) {
+            let handle: libc::locale_t = self.0.load(Ordering::Acquire).cast();
+            if handle.is_null() {
+                return (0, b, b);
+            }
+            let c = c_int::from(b);
+            let mut classes = 0;
+            for (i, is) in OF_BYTE.into_iter().enumerate() {
+                // SAFETY: each is defined for every `unsigned char`;
+                // `handle` is not null, so it is what `newlocale()` gave,
+                // and it is never freed.
+                classes |= u32::from(unsafe { is(c, handle) } != 0) << i;
+            }
+            // SAFETY: as above.
+            let cases = unsafe { [toupper_l(c, handle), tolower_l(c, handle)] };
+            let [upper, lower] = cases.map(|c| u8::try_from(c).unwrap_or(b));
+            (classes, upper, lower)
+        }
+
+        /// `btowc(b)`: the character `b` is alone, if it is one.
+        pub fn single(&self, b: u8) -> Option<u32> {
+            self.with(|| {
+                // SAFETY: `btowc()` is defined for every `unsigned char`.
+                let wc = unsafe { btowc(c_int::from(b)) } as u32;
+                // `WEOF` is -1.
+                (wc != u32::MAX).then_some(wc)
+            })
+            .flatten()
+        }
+
+        /// `mbrtowc()` of `text`: its answer, and the character.
+        pub fn read(&self, text: &[u8]) -> Option<(usize, u32)> {
+            self.with(|| {
+                let mut wc: libc::wchar_t = 0;
+                let mut state = State([0; 128]);
+                let (at, given) = (text.as_ptr().cast(), text.len());
+                // SAFETY: as in `wide` below.
+                let answer = unsafe { mbrtowc(&mut wc, at, given, &mut state) };
+                (answer, wc as u32)
+            })
+        }
+
+        /// The classes of `wc`, as bits in the order of `names`, by
+        /// `iswctype()`. `wc` is a character this locale gave, the upper case
+        /// of one, or below 256, which every table has a place for.
+        pub fn classes(&self, wc: u32, names: &[&CStr]) -> u32 {
+            self.with(|| {
+                let mut classes = 0;
+                for (i, name) in names.iter().enumerate().take(32) {
+                    // SAFETY: `name` is a C string, and the class it names
+                    // is asked in the locale that gave it, which is in
+                    // force; 0, for a name it has not, is none of any.
+                    let is = unsafe {
+                        let class = wctype(name.as_ptr());
+                        class != 0 && iswctype(wc as Wint, class) != 0
+                    };
+                    classes |= u32::from(is) << i;
+                }
+                classes
+            })
+            .unwrap_or_default()
+        }
+
+        /// `towupper()` of a character this locale gave, and the bytes
+        /// `wcrtomb()` writes it in: none where the charset has not it.
+        pub fn upper(&self, wc: u32) -> (u32, [u8; ENCODED], usize) {
+            self.with(|| {
+                let mut bytes = [0u8; ENCODED];
+                let mut state = State([0; 128]);
+                // SAFETY: `wc` is a character of the locale in force.
+                let upper = unsafe { towupper(wc as Wint) } as u32;
+                // SAFETY: `bytes` has room for the longest character of any
+                // locale, and `state` is as large and as aligned as the
+                // library's `mbstate_t`; both are this frame's own.
+                let len = unsafe {
+                    wcrtomb(
+                        bytes.as_mut_ptr().cast(),
+                        upper as libc::wchar_t,
+                        &mut state,
+                    )
+                };
+                (upper, bytes, if len <= ENCODED { len } else { 0 })
+            })
+            .unwrap_or((wc, [0; ENCODED], 0))
+        }
+
         /// The character of two bytes or more `text` opens with: its length
         /// and `iswprint()` of it.
         pub fn wide(&self, text: &[u8]) -> Option<(usize, bool)> {
@@ -170,6 +298,8 @@ mod sys {
 
 #[cfg(not(all(any(target_os = "linux", target_os = "freebsd"), not(miri))))]
 mod sys {
+    pub const ENCODED: usize = 16;
+
     /// Where the C library is not asked there is no locale: no value of
     /// this type exists.
     #[derive(Debug)]
@@ -182,6 +312,75 @@ mod sys {
         pub fn wide(&self, _: &[u8]) -> Option<(usize, bool)> {
             match *self {}
         }
+        pub fn byte(&self, _: u8) -> (u32, u8, u8) {
+            match *self {}
+        }
+        pub fn single(&self, _: u8) -> Option<u32> {
+            match *self {}
+        }
+        pub fn read(&self, _: &[u8]) -> Option<(usize, u32)> {
+            match *self {}
+        }
+        pub fn classes(&self, _: u32, _: &[&std::ffi::CStr]) -> u32 {
+            match *self {}
+        }
+        pub fn upper(&self, _: u32) -> (u32, [u8; ENCODED], usize) {
+            match *self {}
+        }
+    }
+}
+
+/// The classes [`Byte::classes`] and [`Character::classes`] have a bit for
+/// each, the first the lowest: POSIX's twelve and FreeBSD's own five.
+pub const CLASSES: [&std::ffi::CStr; 17] = [
+    c"alpha",
+    c"alnum",
+    c"upper",
+    c"lower",
+    c"digit",
+    c"xdigit",
+    c"space",
+    c"blank",
+    c"cntrl",
+    c"print",
+    c"graph",
+    c"punct",
+    c"number",
+    c"rune",
+    c"ideogram",
+    c"phonogram",
+    c"special",
+];
+
+/// What the locale says of a byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Byte {
+    /// Whether it is a character of its own (`btowc()`).
+    pub single: bool,
+    /// Its classes ([`CLASSES`]).
+    pub classes: u32,
+    pub upper: u8,
+    pub lower: u8,
+}
+
+/// A character read from a text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Character {
+    /// How many bytes it is.
+    pub len: usize,
+    pub wc: u32,
+    pub classes: u32,
+    /// `towupper()` of it, and its classes.
+    pub upper: u32,
+    pub upper_classes: u32,
+    bytes: [u8; sys::ENCODED],
+    upper_len: usize,
+}
+
+impl Character {
+    /// The bytes its upper case is written in, if the charset has it.
+    pub fn upper_bytes(&self) -> Option<&[u8]> {
+        self.bytes.get(..self.upper_len).filter(|b| !b.is_empty())
     }
 }
 
@@ -205,10 +404,88 @@ impl Locale {
         None
     }
 
+    /// The locale `name`. `None` where there is none of that name, or the C
+    /// library is not asked.
+    pub fn named(name: &std::ffi::CStr) -> Option<Locale> {
+        #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(miri)))]
+        return sys::Locale::named(name).map(Locale);
+        #[cfg(not(all(any(target_os = "linux", target_os = "freebsd"), not(miri))))]
+        {
+            let _ = name;
+            None
+        }
+    }
+
     /// `isprint(b)`: what `safestrprt()` asks of a byte that opens no
     /// character of two or more, and `safestrprtn()` of every byte.
     pub fn byte_prints(&self, b: u8) -> bool {
         self.0.byte_prints(b)
+    }
+
+    /// What `isalpha()` and the rest, `toupper()` and `tolower()` say of a
+    /// byte. FreeBSD's `regcomp()` asks `iswctype()` instead, and has
+    /// classes of its own, so its are that one's.
+    pub fn byte(&self, b: u8) -> Byte {
+        let (classes, upper, lower) = self.0.byte(b);
+        Byte {
+            single: self.0.single(b).is_some(),
+            classes: if cfg!(target_os = "freebsd") {
+                self.number_classes(b)
+            } else {
+                classes
+            },
+            upper,
+            lower,
+        }
+    }
+
+    /// `iswctype()` of the wide character numbered as `b`, as glibc's
+    /// `regexec()` asks of a byte that is no character.
+    pub fn number_classes(&self, b: u8) -> u32 {
+        self.0.classes(u32::from(b), &CLASSES)
+    }
+
+    /// Whether a character may be longer than a byte (`MB_CUR_MAX` is more
+    /// than 1): whether some byte begins one it does not end.
+    pub fn is_multibyte(&self) -> bool {
+        (0x80..=u8::MAX).any(|b| {
+            self.0
+                .read(&[b])
+                .is_some_and(|(answer, _)| answer == usize::MAX - 1)
+        })
+    }
+
+    /// Whether the charset is UTF-8, by how it reads characters of two,
+    /// three and four bytes.
+    pub fn is_utf8(&self) -> bool {
+        ["\u{e9}", "\u{65e5}", "\u{10400}"].iter().all(|text| {
+            let c = text.chars().next().map_or(0, u32::from);
+            self.0.read(text.as_bytes()) == Some((text.len(), c))
+        })
+    }
+
+    /// The character `text` opens with. `None` for bytes that are none or
+    /// not a whole one, and for a NUL.
+    pub fn character(&self, text: &[u8]) -> Option<Character> {
+        let (len, wc) = self.0.read(text)?;
+        if len == 0 || len > text.len() {
+            return None;
+        }
+        let (upper, bytes, upper_len) = self.0.upper(wc);
+        let classes = self.0.classes(wc, &CLASSES);
+        Some(Character {
+            len,
+            wc,
+            classes,
+            upper,
+            upper_classes: if upper == wc {
+                classes
+            } else {
+                self.0.classes(upper, &CLASSES)
+            },
+            bytes,
+            upper_len,
+        })
     }
 
     /// The step `safestrprt()` takes at the start of `text`: how many bytes,
@@ -250,7 +527,7 @@ mod tests {
         use super::super::*;
 
         fn named(name: &std::ffi::CStr) -> Option<Locale> {
-            sys::Locale::named(name).map(Locale)
+            Locale::named(name)
         }
 
         #[test]
@@ -288,12 +565,63 @@ mod tests {
             assert_eq!(u.step("é".as_bytes()), (2, true));
         }
 
+        /// The bit of a class in [`CLASSES`].
+        fn bit(name: &std::ffi::CStr) -> u32 {
+            1 << CLASSES.iter().position(|c| *c == name).expect("a class")
+        }
+
+        #[test]
+        fn the_c_locale_has_asciis_classes_and_cases() {
+            let c = named(c"C").expect("there");
+            assert!(!c.is_multibyte() && !c.is_utf8());
+            for b in 0..=u8::MAX {
+                let byte = c.byte(b);
+                assert_eq!(
+                    (byte.upper, byte.lower),
+                    (b.to_ascii_uppercase(), b.to_ascii_lowercase())
+                );
+                for (class, is) in [
+                    (c"alpha", b.is_ascii_alphabetic()),
+                    (c"alnum", b.is_ascii_alphanumeric()),
+                    (c"upper", b.is_ascii_uppercase()),
+                    (c"lower", b.is_ascii_lowercase()),
+                    (c"digit", b.is_ascii_digit()),
+                    (c"xdigit", b.is_ascii_hexdigit()),
+                    (c"space", b == b' ' || (9..=13).contains(&b)),
+                    (c"blank", b == b' ' || b == b'\t'),
+                    (c"cntrl", b.is_ascii_control()),
+                    (c"print", (b' '..=b'~').contains(&b)),
+                    (c"graph", b.is_ascii_graphic()),
+                    (c"punct", b.is_ascii_punctuation()),
+                ] {
+                    assert_eq!(byte.classes & bit(class) != 0, is, "{b:#x} {class:?}");
+                }
+            }
+        }
+
+        #[test]
+        fn a_utf8_locale_has_characters_with_classes_and_cases() {
+            let u = named(c"C.UTF-8").expect("there");
+            assert!(u.is_multibyte() && u.is_utf8());
+            assert!(u.byte(b'a').single && !u.byte(0xe9).single);
+            let e = u.character("é!".as_bytes()).expect("a character");
+            assert_eq!((e.len, e.wc, e.upper), (2, 0xe9, 0xc9));
+            assert_eq!(e.upper_bytes(), Some("É".as_bytes()));
+            assert!(e.classes & bit(c"lower") != 0 && e.classes & bit(c"upper") == 0);
+            assert!(e.upper_classes & bit(c"upper") != 0);
+            for none in [&b""[..], b"\0", b"\xc3", b"\xff", b"\xa9\xa9"] {
+                assert_eq!(u.character(none), None, "{none:x?}");
+            }
+        }
+
         #[test]
         fn a_locale_that_is_not_there_is_none() {
             assert!(named(c"no_SUCH.locale").is_none());
             let none = Locale(sys::Locale::none());
             assert_eq!(none.step("é".as_bytes()), (1, false));
             assert!(!none.byte_prints(b'a'));
+            assert!(!none.is_multibyte() && !none.is_utf8());
+            assert_eq!(none.character(b"a"), None);
         }
 
         /// Asking changes no locale but the question's own: two threads

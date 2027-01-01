@@ -270,7 +270,11 @@ of its bytes, so under
 everything past ASCII is.
 No locale, or one that is not installed, is the C locale.
 .BR \-c 's
-regular expressions are read as UTF\-8 whatever the locale, and
+regular expressions are read in the same locale, so under
+.B LC_ALL=C
+each byte of a character past ASCII is one character, and no letter.
+(On FreeBSD a charset other than UTF\-8 with characters of more than one byte
+is read as UTF\-8.)
 .B \-J
 and
 .B \-j

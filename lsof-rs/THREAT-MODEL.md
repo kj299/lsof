@@ -547,9 +547,13 @@ can be polled and a rustix one read as a `File`; no crate added) and
 file.
 
 **`lsof-ctype` asks the C library which characters the locale prints**
-(DIVERGENCES 187, 2026-12-26). Six `unsafe` blocks: `newlocale()`,
-`uselocale()` twice (put in force, put back), `mbrtowc()`, `iswprint()` and
-`isprint_l()`. No crate added to the lock file but itself. What it trusts, and
+(DIVERGENCES 187, 2026-12-26), and what they are to `-c /regex/` (38,
+2027-01-01). Thirteen `unsafe` blocks: `newlocale()`, `uselocale()` twice (put
+in force, put back), `mbrtowc()` twice, `iswprint()`, `isprint_l()`, and for
+the expression `isalpha_l()` and the eleven like it, `toupper_l()` and
+`tolower_l()`, `btowc()`, `wctype()` with `iswctype()`, `towupper()`, and
+`wcrtomb()`, the one that writes, into 16 bytes (`MB_LEN_MAX`) of the
+caller's own. No crate added to the lock file but itself. What it trusts, and
 what it does not:
 
 - *The locale's files.* `newlocale()` maps the locale the environment names
@@ -562,6 +566,10 @@ what it does not:
   used, in the crate and again in `lsof-core`'s walk; a wrong "printable"
   can never let an ASCII control byte through, as those are not asked about
   and a character that holds one is escaped.
+- *An expression under another locale.* lsof-rs's own engine alone reads it,
+  under the bounds it has for a back-reference (§2): its time is polynomial in
+  a command, and the C library is asked about each character of the
+  expression and of a command, a fixed number of questions each.
 - *What reaches the terminal.* In a charset of one byte a character, bytes
   0x80 to 0xff the locale calls printable are written raw, as the C writes
   them. In CP1252 and KOI8-R 0x9b is such a byte, and is the 8-bit CSI to a

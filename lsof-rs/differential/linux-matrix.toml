@@ -6587,6 +6587,34 @@ args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}
 with_stderr = true
 
 [[case]]
+# The locale reads the expression too (2027-01-01): under `C` X's two bytes
+# are two characters, and D's `é` two that are no letters.
+name = "rx-locale-c-a-byte-is-a-character"
+args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", "/^x..name$/"]
+env = { LC_ALL = "C" }
+with_stderr = true
+
+[[case]]
+name = "rx-locale-c-no-letter-past-ascii"
+args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/[^[:alpha:]]z$/']
+env = { LC_ALL = "C" }
+with_stderr = true
+
+[[case]]
+name = "rx-locale-unknown-two-bytes-a-letter"
+args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/h.*[[:print:]]..z$/']
+env = { LC_ALL = "no_SUCH.locale" }
+with_stderr = true
+
+[[case]]
+# Beside a byte that is no character glibc takes its number for the
+# character's: 0xfe is a letter, so no word begins after it.
+name = "rx-locale-utf8-word-beside-a-stray-byte"
+args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", '/\bname/']
+env = { LC_ALL = "C.UTF-8" }
+with_stderr = true
+
+[[case]]
 name = "rx-anchored-both-ends"
 args = ["-F", "pc", "-a", "-d", "cwd", "-p", "{A},{B},{C},{D},{CR},{H},{X},{NLC}", "-c", "/^sleep$/"]
 with_stderr = true

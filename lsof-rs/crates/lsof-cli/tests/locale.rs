@@ -128,6 +128,65 @@ fn a_latin_1_locale_is_written_its_own_bytes() {
     );
 }
 
+/// `-c /regex/` reads the expression and the command in the locale, as the
+/// C's `regcomp()` and `regexec()` do (DIVERGENCES 38). Every answer here is
+/// the C's.
+#[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
+fn a_command_regex_is_read_in_the_environments_locale() {
+    let dir = Dir::new("regex");
+    let program = dir.0.join("caf\u{e9}");
+    std::fs::copy("/bin/sleep", &program).expect("a program of our own");
+    let mut child = Command::new(&program)
+        .arg("60")
+        .spawn()
+        .expect("the process");
+    // Its name is there once it is running its own program.
+    let comm = format!("/proc/{}/comm", child.id());
+    while std::fs::read(&comm).is_ok_and(|c| c != b"caf\xc3\xa9\n") {
+        std::thread::yield_now();
+    }
+    let pid = child.id().to_string();
+    let found = |locale: &str, regex: &[u8]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_lsof"))
+            .env_remove("LOCPATH")
+            .env("LC_ALL", locale)
+            .args(["-w", "-t", "-a", "-p", &pid, "-c"])
+            .arg(OsStr::from_bytes(regex))
+            .output()
+            .expect("run lsof");
+        String::from_utf8(out.stdout).expect("a PID").trim() == pid
+    };
+    let got: Vec<(bool, bool, bool)> = [
+        (r"/^caf.$/", false, true),
+        (r"/^caf..$/", true, false),
+        (r"/^[[:alpha:]]+$/", false, true),
+        (r"/^CAF\u{c9}$/i", false, true),
+        (r"/^caf\u{e9}$/", true, true),
+        (r"/[^[:alnum:]]$/", true, false),
+        (r"/\b$/b", false, true),
+    ]
+    .iter()
+    .map(|&(regex, c, utf8)| {
+        let regex = regex
+            .replace(r"\u{c9}", "\u{c9}")
+            .replace(r"\u{e9}", "\u{e9}");
+        let asked = regex.as_bytes();
+        (
+            found("C", asked) == c,
+            found("no_SUCH.locale", asked) == c,
+            found("C.UTF-8", asked) == utf8,
+        )
+    })
+    .collect();
+    // One byte of the two, which is a character in "C" alone.
+    let half = (found("C", b"/\xc3/"), found("C.UTF-8", b"/\xc3/"));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(got.iter().all(|g| *g == (true, true, true)), "{got:?}");
+    assert_eq!(half, (true, true));
+}
+
 /// JSON is UTF-8 whatever the locale: a byte that is no character is U+FFFD
 /// (DIVERGENCES 93), and nothing depends on `LC_ALL`.
 #[test]

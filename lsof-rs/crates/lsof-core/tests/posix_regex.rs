@@ -9,7 +9,11 @@
 //! for what DIVERGENCES 38 records: a back-reference glibc takes is refused,
 //! and a word operator beside a byte that is no character is not asked.
 
-use lsof_core::posix_regex::{CommandRegex, Dialect};
+use std::sync::Arc;
+
+use lsof_core::posix_regex::{
+    ByteInfo, Charset, CommandRegex, Dialect, Encoded, Multibyte, WideChar,
+};
 
 const TABLE: &str = include_str!("posix_regex_glibc.txt");
 
@@ -92,6 +96,170 @@ fn every_expression_is_read_as_glibc_reads_it() {
             "the expressions with a back-reference"
         );
     }
+}
+
+const C_LOCALE: &str = include_str!("posix_regex_c_locale.txt");
+
+/// The same expressions under `LC_CTYPE=C`, where every byte is a
+/// character and none past ASCII is a letter.
+#[test]
+fn every_expression_is_read_as_glibc_reads_it_in_the_c_locale() {
+    let charset = Arc::new(Charset::c_locale());
+    let changed: std::collections::HashMap<(&str, &str), &str> = C_LOCALE
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            let mut f = l.splitn(3, ' ');
+            let mut field = || f.next().expect("three fields");
+            ((field(), field()), field())
+        })
+        .collect();
+    assert_eq!(changed.len(), 205);
+    let mut lines = TABLE.lines().filter(|l| !l.starts_with('#'));
+    let header = lines.next().expect("the commands");
+    let commands: Vec<Vec<u8>> = header[2..].split(' ').map(unhex).collect();
+    let step = if cfg!(miri) { 300 } else { 1 };
+    let mut differ = 0;
+    for line in lines.step_by(step) {
+        let mut fields = line.splitn(3, ' ');
+        let mut field = || fields.next().expect("three fields");
+        let (expression, flags, utf8) = (field(), field(), field());
+        let want = changed.get(&(expression, flags)).copied();
+        differ += usize::from(want.is_some());
+        check(
+            Dialect::Glibc,
+            &charset,
+            &commands,
+            (expression, flags, want.unwrap_or(utf8)),
+        );
+    }
+    if !cfg!(miri) {
+        assert_eq!(differ, 205);
+    }
+}
+
+/// One line of a table: the expression in hex, its flags, the C library's
+/// answers.
+fn check(
+    dialect: Dialect,
+    charset: &Arc<Charset>,
+    commands: &[Vec<u8>],
+    (hex, flags, want): (&str, &str, &str),
+) {
+    let expression = unhex(hex);
+    let (extended, icase) = (!flags.contains('b'), flags.contains('i'));
+    let got = match CommandRegex::new_under(dialect, Some(charset), &expression, extended, icase) {
+        Err(e) => format!("!{}", e.text_in(dialect)),
+        Ok(regex) if want.len() == commands.len() => commands
+            .iter()
+            .zip(want.chars())
+            .map(|(command, want)| match (want, regex.is_match(command)) {
+                ('~', _) => '~',
+                (_, true) => '1',
+                (_, false) => '0',
+            })
+            .collect(),
+        Ok(_) => "taken".to_string(),
+    };
+    assert_eq!(got, want, "{} {flags}", expression.escape_ascii());
+}
+
+const LOCALES: &str = include_str!("posix_regex_locales.txt");
+
+/// A multibyte charset as the table has it.
+struct Measured {
+    utf8: bool,
+    stray: Vec<u32>,
+    characters: std::collections::HashMap<Vec<u8>, WideChar>,
+}
+
+impl Multibyte for Measured {
+    fn is_utf8(&self) -> bool {
+        self.utf8
+    }
+    fn first(&self, text: &[u8]) -> Option<WideChar> {
+        (1..=text.len().min(4))
+            .find_map(|n| self.characters.get(&text[..n]))
+            .copied()
+    }
+    fn stray(&self, b: u8) -> u32 {
+        self.stray[usize::from(b)]
+    }
+}
+
+/// Expressions in the charsets of one byte and of more, and under the
+/// UTF-8 locales with a case or a class of their own, by what the C library
+/// says of each character.
+#[test]
+fn every_locale_reads_an_expression_as_its_c_library_does() {
+    let hex = |t: &str| u32::from_str_radix(t, 16).expect("hex");
+    let (mut locales, mut cases) = (0, 0);
+    let mut dialect = Dialect::Glibc;
+    let mut charset = Charset::c_locale();
+    let mut wide: Option<Measured> = None;
+    let mut ready = Arc::new(charset.clone());
+    let mut commands: Vec<Vec<u8>> = Vec::new();
+    for line in LOCALES.lines().filter(|l| !l.starts_with('#')) {
+        let fields: Vec<&str> = line.split(' ').collect();
+        match fields[..] {
+            ["L", _, grammar, kind] => {
+                locales += 1;
+                dialect = match grammar {
+                    "freebsd" => Dialect::FreeBsd,
+                    _ => Dialect::Glibc,
+                };
+                wide = (kind != "single").then(|| Measured {
+                    utf8: kind == "utf8",
+                    stray: Vec::new(),
+                    characters: std::collections::HashMap::new(),
+                });
+            }
+            ["B", ref bytes @ ..] => {
+                assert_eq!(bytes.len(), 256);
+                for (info, text) in charset.bytes.iter_mut().zip(bytes) {
+                    let (classes, cases) = text.split_once(':').expect("classes:cases");
+                    let (classes, cases) = (hex(classes), hex(cases));
+                    *info = ByteInfo {
+                        single: classes >> 20 != 0,
+                        classes: classes & 0xf_ffff,
+                        upper: u8::try_from(cases >> 8).expect("a byte"),
+                        lower: u8::try_from(cases & 0xff).expect("a byte"),
+                    };
+                }
+            }
+            ["S", ref classes @ ..] => {
+                let w = wide.as_mut().expect("a multibyte charset");
+                w.stray = classes.iter().map(|c| hex(c)).collect();
+            }
+            ["W", typed, wc, classes, upper, upper_wc, upper_classes] => {
+                let of = |bytes: &str, wc: &str, classes: &str| {
+                    Encoded::new(&unhex(bytes), hex(wc), hex(classes)).expect("a character")
+                };
+                let c = WideChar {
+                    typed: of(typed, wc, classes),
+                    upper: of(upper, upper_wc, upper_classes),
+                };
+                let w = wide.as_mut().expect("a multibyte charset");
+                w.characters.insert(unhex(typed), c);
+            }
+            ["H", ref names @ ..] => {
+                commands = names.iter().map(|n| unhex(n)).collect();
+                charset.wide = wide.take().map(|w| Arc::new(w) as Arc<dyn Multibyte>);
+                ready = Arc::new(charset.clone());
+            }
+            _ => {
+                cases += 1;
+                // Under miri a sample.
+                if cfg!(miri) && cases % 400 != 0 {
+                    continue;
+                }
+                let mut f = line.splitn(3, ' ');
+                let mut field = || f.next().expect("three fields");
+                check(dialect, &ready, &commands, (field(), field(), field()));
+            }
+        }
+    }
+    assert_eq!((locales, cases), (13, 13 * 220));
 }
 
 const BACK_REFERENCES: &str = include_str!("posix_regex_backref.txt");

@@ -11,6 +11,17 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — `-c /regex/` follows the locale (2027-01-01)
+
+- `-c /regex/` is now read in the charset `LC_ALL`, `LC_CTYPE` or `LANG`
+  names, as the C does. Under `LC_ALL=C`, or with no locale set, every byte is
+  a character and no letter past ASCII is one: `lsof -c '/^caf.$/'` no longer
+  lists `café` there, and `/^caf..$/` does. Before, it was UTF-8 everywhere.
+  Under a UTF-8 locale only a word operator (`\b`, `\B`, `\<`, `\>`) beside a
+  byte that is no character changes. Windows does not change.
+- On FreeBSD this covers the charsets of one byte a character; the East Asian
+  ones are still read as UTF-8.
+
 ### Added — a gate on how cost grows (2026-12-31)
 
 - CI now measures how lsof-rs's time and memory grow with eight sizes another

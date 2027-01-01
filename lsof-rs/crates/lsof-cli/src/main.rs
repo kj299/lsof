@@ -14,6 +14,7 @@
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lsof_cli::args::{parse_reporting, read_mount_table, walk_dir, Action, HostChecks, Reports};
 use lsof_core::program::program;
@@ -44,9 +45,11 @@ use lsof_backend_linux::LinuxBackend;
 use lsof_backend_windows::WindowsBackend;
 #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
 use lsof_core::mock::MockBackend;
+use lsof_core::posix_regex::{ByteInfo, Charset, Encoded, Multibyte, WideChar};
 
-/// The C library's locale, as the core's escaper asks it.
-struct LibcCtype(lsof_ctype::Locale);
+/// The C library's locale, as the core asks it: what is escaped, and how
+/// `-c /regex/` is read.
+struct LibcCtype(Arc<lsof_ctype::Locale>);
 
 impl lsof_core::Ctype for LibcCtype {
     fn step(&self, text: &[u8]) -> (usize, bool) {
@@ -54,6 +57,76 @@ impl lsof_core::Ctype for LibcCtype {
     }
     fn byte_prints(&self, b: u8) -> bool {
         self.0.byte_prints(b)
+    }
+    fn charset(&self) -> Option<Charset> {
+        charset_of(&self.0)
+    }
+}
+
+/// The locale's charset, for `-c /regex/` (DIVERGENCES 38). Nearly every UTF-8 locale has the classes and cases
+/// the core has of its own; those that have not are the Turkic ones, where
+/// the upper case of `i` is U+0130, and the Ethiopic ones, where U+1361 is a
+/// space. FreeBSD's other multibyte charsets are still read as UTF-8
+/// (DIVERGENCES 183).
+fn charset_of(locale: &Arc<lsof_ctype::Locale>) -> Option<Charset> {
+    if !locale.is_multibyte() {
+        return Some(measured_charset(locale, None));
+    }
+    let utf8 = locale.is_utf8();
+    let space = lsof_ctype::CLASSES.iter().position(|c| *c == c"space")?;
+    let plain = utf8
+        && locale.character(b"i").is_some_and(|i| i.upper == 0x49)
+        && locale
+            .character("\u{1361}".as_bytes())
+            .is_some_and(|c| c.classes & (1 << space) == 0);
+    (!cfg!(target_os = "freebsd")).then(|| Charset {
+        plain,
+        ..measured_charset(locale, Some(utf8))
+    })
+}
+
+/// What the C library says of each byte and, in a charset with longer
+/// characters (`utf8` says whether it is UTF-8), of each of those.
+fn measured_charset(locale: &Arc<lsof_ctype::Locale>, utf8: Option<bool>) -> Charset {
+    let mut charset = Charset::c_locale();
+    for (b, info) in (0..=u8::MAX).zip(charset.bytes.iter_mut()) {
+        let byte = locale.byte(b);
+        *info = ByteInfo {
+            // glibc takes every byte as a character where none is longer;
+            // FreeBSD's `regcomp()` asks `mbrtowc()` there too.
+            single: byte.single || (utf8.is_none() && !cfg!(target_os = "freebsd")),
+            classes: byte.classes,
+            upper: byte.upper,
+            lower: byte.lower,
+        };
+    }
+    charset.wide = utf8.map(|utf8| {
+        let locale = Arc::clone(locale);
+        Arc::new(LibcCharacters { locale, utf8 }) as Arc<dyn Multibyte>
+    });
+    charset
+}
+
+/// The characters of a multibyte charset.
+struct LibcCharacters {
+    locale: Arc<lsof_ctype::Locale>,
+    utf8: bool,
+}
+
+impl Multibyte for LibcCharacters {
+    fn is_utf8(&self) -> bool {
+        self.utf8
+    }
+    fn first(&self, text: &[u8]) -> Option<WideChar> {
+        let c = self.locale.character(text)?;
+        let typed = text.get(..c.len)?;
+        Some(WideChar {
+            typed: Encoded::new(typed, c.wc, c.classes)?,
+            upper: Encoded::new(c.upper_bytes().unwrap_or(typed), c.upper, c.upper_classes)?,
+        })
+    }
+    fn stray(&self, b: u8) -> u32 {
+        self.locale.number_classes(b)
     }
 }
 
@@ -946,7 +1019,7 @@ fn main() {
     // printed raw and what is escaped is the environment's locale's to say
     // (DIVERGENCES 187). Off Linux and FreeBSD the core keeps its own rule.
     if let Some(locale) = lsof_ctype::Locale::from_environment() {
-        lsof_core::set_ctype(Box::new(LibcCtype(locale)));
+        lsof_core::set_ctype(Box::new(LibcCtype(Arc::new(locale))));
     }
 
     // The name every message opens with is the one lsof was started by, as
@@ -1796,6 +1869,59 @@ fn name_sockets(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(all(target_os = "linux", not(miri)))]
+    use super::{charset_of, measured_charset, Arc};
+
+    /// glibc's own table for `C.UTF-8` (`lsof-core/tests/posix_regex.rs`),
+    /// with every character asked of the C library.
+    #[test]
+    #[cfg(all(target_os = "linux", not(miri)))]
+    fn the_c_librarys_characters_read_an_expression_as_regcomp_does() {
+        use lsof_core::posix_regex::{CommandRegex, Dialect, CLASSES};
+        let classes: Vec<_> = lsof_ctype::CLASSES
+            .map(|c| c.to_str().expect("ASCII"))
+            .into();
+        assert_eq!(classes, CLASSES, "the bits mean the same in both crates");
+        let unhex = |t: &str| -> Vec<u8> {
+            let digits = t.trim_matches('-');
+            (0..digits.len() / 2)
+                .map(|i| u8::from_str_radix(&digits[2 * i..2 * i + 2], 16).expect("hex"))
+                .collect()
+        };
+        let locale = Arc::new(lsof_ctype::Locale::named(c"C.UTF-8").expect("glibc 2.35 has it"));
+        assert!(charset_of(&locale).expect("asked").plain);
+        let c = Arc::new(lsof_ctype::Locale::named(c"C").expect("there"));
+        let c = charset_of(&c).expect("asked");
+        assert!(!c.plain && c.wide.is_none());
+        assert_eq!(c.bytes, super::Charset::c_locale().bytes);
+
+        let charset = Arc::new(measured_charset(&locale, Some(true)));
+        let table = include_str!("../../lsof-core/tests/posix_regex_glibc.txt");
+        let mut lines = table.lines().filter(|l| !l.starts_with('#'));
+        let header = lines.next().expect("the commands");
+        let commands: Vec<Vec<u8>> = header[2..].split(' ').map(unhex).collect();
+        let mut cases = 0;
+        for line in lines {
+            let [expression, flags, want] = line.splitn(3, ' ').collect::<Vec<_>>()[..] else {
+                panic!("{line}");
+            };
+            let (extended, icase) = (!flags.contains('b'), flags.contains('i'));
+            let typed = unhex(expression);
+            let dialect = Dialect::Glibc;
+            let got =
+                match CommandRegex::new_under(dialect, Some(&charset), &typed, extended, icase) {
+                    Ok(r) => commands
+                        .iter()
+                        .map(|c| if r.is_match(c) { '1' } else { '0' })
+                        .collect(),
+                    Err(e) => format!("!{}", e.text_in(dialect)),
+                };
+            assert_eq!(got, want, "{} {flags}", typed.escape_ascii());
+            cases += 1;
+        }
+        assert_eq!(cases, 1500);
+    }
+
     use super::canonicalize_selector;
     use super::wants_privilege_hint;
     use lsof_cli::args::{parse, Action};

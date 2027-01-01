@@ -20,6 +20,7 @@ pub mod table;
 use crate::model::{AccessMode, FileType, OpenFile, Protocol, SocketInfo};
 use crate::selection::TcpInfoFlags;
 
+pub(crate) use escape::charset;
 pub use escape::{set_ctype, Ctype, Escaper};
 pub use fflags::{FileFlags, FsShow, FsValues};
 pub use table::TableOpts;

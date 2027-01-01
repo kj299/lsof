@@ -20,6 +20,16 @@ cmd = ["cargo", "test", "-p", "lsof-ctype", "-p", "lsof-core", "--lib"]
 timeout = 1200
 
 [[run.gate]]
+name = "regex"
+cmd = ["cargo", "test", "-p", "lsof-core", "--test", "posix_regex"]
+timeout = 1200
+
+[[run.gate]]
+name = "cli-unit"
+cmd = ["cargo", "test", "-p", "lsof-cli", "--bin", "lsof", "regcomp"]
+timeout = 1200
+
+[[run.gate]]
 name = "locale"
 cmd = ["cargo", "test", "-p", "lsof-cli", "--test", "locale"]
 timeout = 1200
@@ -122,3 +132,70 @@ rule = "a NAME is the link's bytes (93)"
 file = "crates/lsof-backend-linux/src/files.rs"
 old = '''    let name = lsof_core::carried::carry(target.as_os_str().as_bytes()).into_owned();'''
 new = '''    let name = target.to_string_lossy().into_owned();'''
+
+[[mutant]]
+name = "regex-reads-utf8-everywhere"
+rule = "-c /regex/ is read in the locale (38)"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/main.rs"
+old = '''        return Some(measured_charset(locale, None));'''
+new = '''        return None;'''
+
+[[mutant]]
+name = "regex-stray-byte-has-no-class"
+rule = "a byte that is no character is the letter of its number beside a word operator (38)"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/main.rs"
+old = '''        self.locale.number_classes(b)'''
+new = '''        let _ = b;
+        0'''
+
+[[mutant]]
+name = "regex-word-operator-is-the-crates"
+rule = "an expression with a word operator asks the C library under plain UTF-8 too (38)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/posix_regex.rs"
+old = '''.filter(|c| !c.plain || word_operator(expression))'''
+new = '''.filter(|c| !c.plain)'''
+
+[[mutant]]
+name = "regex-upper-case-not-applied"
+rule = "REG_ICASE puts the command in the locale's upper case (38)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/posix_regex/local.rs"
+old = '''let c = if upper { &c.upper } else { &c.typed };'''
+new = '''let c = if upper && charset.wide.is_none() { &c.upper } else { &c.typed };'''
+
+[[mutant]]
+name = "regex-rest-of-a-character-not-taken"
+rule = "`.` and a negated list take the rest of a character (38)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/posix_regex/local.rs"
+old = '''if rest > 1 && by_chars {'''
+new = '''if rest > 200 && by_chars {'''
+
+[[mutant]]
+name = "regex-negated-list-takes-half-characters"
+rule = "a list takes a byte only if it is a character of its own (38)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/posix_regex/local.rs"
+old = '''self.wide.is_none() || self.byte(b).single'''
+new = '''self.wide.is_none() || self.byte(b).single || b > 0x7f'''
+
+[[mutant]]
+name = "regex-class-named-in-upper-case"
+rule = "a class is named as typed under REG_ICASE (38)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/posix_regex.rs"
+old = '''            Some(local) => local.typed.get(i).copied(),
+            None => self.at(i),'''
+new = '''            Some(_) => self.at(i),
+            None => self.at(i),'''
+
+[[mutant]]
+name = "regex-freebsd-takes-no-character"
+rule = "FreeBSD refuses a byte that is no character, in a one-byte charset too (183)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/posix_regex.rs"
+old = '''(dialect == Dialect::FreeBsd && charset.byte(b).single)'''
+new = '''(dialect == Dialect::FreeBsd)'''
