@@ -28,7 +28,11 @@ The Rust must be **safer** than the C, not merely equivalent. The C is a spec th
 3. **Classify the FFI/syscall surface by failure mode** (LESSONS #1): for each
    external call, record can-it-block-indefinitely / needs-privilege /
    varies-by-OS-or-version. This arms the "spike the scary module first" rule.
-4. **Draft the threat model** from `porting-kit/skeleton/THREAT-MODEL.md`.
+   Record too whether a vetted safe crate already wraps it: then that crate is
+   the default, not hand-written `unsafe` (LESSONS #098). A reused crate is vetted
+   for *fidelity* as well: its own "implemented" list is not evidence.
+4. **Draft the threat model** from `porting-kit/skeleton/THREAT-MODEL.md`,
+   with a §2b row for each size an attacker controls (LESSONS #093).
 5. **Decide the port shape:** reimplement-behind-a-seam (OS-integration replaced,
    like lsof) vs translate-with-FFI-coexistence (library internals preserved). If
    translation, also read `porting-kit/C-to-Rust-Playbook-Best-of-Both.md` (Step 0

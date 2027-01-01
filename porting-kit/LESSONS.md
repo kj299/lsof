@@ -4269,3 +4269,161 @@ the same, since the day before this entry.]*
 - **Kit change:** none. Entry 086 stands as written, because this log is
   append-only; this entry is its correction.
 - **Section amended:** LESSONS.md · 086, by this correction.
+---
+
+## 092. The scanner this copy ran reported what `calloc` checks, and not what `strncpy` leaves out
+
+- **Date:** 2026-12-31
+- **Codebase:** this kit's flaw scanner, compared with the primary line's (its
+  entry 069), and lsof's C
+- **What happened:** the primary line's scanner had come to read C++, refuse a
+  scan that read nothing, and carry a dozen rules this copy lacked, several of
+  them from the nmap line. Run on the scope of this port's committed triage it
+  dropped 46 hits, all false (`calloc`, and `realloc` of one size), and found
+  others the old one could not. None is a defect. It also lacked the one rule
+  that had confirmed a defect here, `signed-char-compare`, so taking it whole
+  would have lost `safestrlen()` (#023) from the report.
+- **The rule.** Before replacing a tool with a better copy, run both on the same
+  input and read what only the old one finds.
+- **Kit change:** the primary line's scanner, with `signed-char-compare` kept as
+  this copy's own rule. The report and its triage in `THREAT-MODEL.md` §6b are
+  of the new run. The primary line still lacks that rule.
+- **Section amended:** harnesses/c-flaw-scan/scan_c_flaws.py;
+  skills/porting-kit-cflaw-scan/SKILL.md; lsof-rs/coverage/c-flaw-scan.json.
+
+---
+
+## 093. A ratio at one size passed a cost that grows with the square of what a stranger chooses
+
+- **Date:** 2026-12-31
+- **Codebase:** lsof-rs, with the primary line's `scale_check.py` (its entry 070)
+- **What happened:** `resource_gate.py` (#062) compares lsof-rs with the C at 400
+  processes, and it was the only gate on cost. Scaled over eight sizes that
+  another user controls, seven grow linearly, and `-K` grows with the square of
+  one process's threads, in the C and in the port: 2,000 threads, three seconds.
+  The first version of the new gate could not see it. It held the fixtures of
+  every size at once, and `-K`, `+E` and `-i` read the whole host, so each run
+  paid for all of them and every curve was flat.
+- **The rule.** Measure growth, not only a ratio, and have nothing else alive that
+  the command also reads. A flat curve is a claim to check like any other.
+- **Kit change:** `scale_check.py` and `RESOURCE-BOUNDS.md`, a row in
+  `CLAUDE.md`'s table, and the threat-model checker requires a "Resource bounds"
+  section. lsof-rs gains `differential/scale_gate.py`, whose generator ends one
+  size's fixture before making the next, and a CI step. The quadratic is
+  declared in §2b, not fixed.
+- **Section amended:** harnesses/scaling/scale_check.py; RESOURCE-BOUNDS.md;
+  harnesses/threat-model/check_threat_model.py; skeleton/THREAT-MODEL.md;
+  CLAUDE.md; lsof-rs/differential/scale_gate.py; lsof-rs/THREAT-MODEL.md;
+  .github/workflows/lsof-rs-ci.yml.
+
+---
+
+## 094. A timeout was a kill, and so was any other case's failure
+
+- **Date:** 2026-12-31
+- **Codebase:** this kit's `mutate_port.py`, with the primary line's change (its
+  entry 071)
+- **What happened:** the runner counted every nonzero gate as a kill, a gate that
+  only ran out of time included, and did not ask which case had failed.
+- **The rule.** A kill is a judgement by the case the mutant was written for.
+- **Kit change:** two verdicts that fail a run, HUNG and WRONG-CASE, and two keys,
+  `hang` and `expect`. The mutants committed in `lsof-rs/mutants/` use neither
+  yet. They still apply; their full kill runs were not repeated, so a kill
+  recorded in one of those files could be a timeout.
+- **Section amended:** harnesses/port-mutation/mutate_port.py;
+  skills/porting-kit-module/SKILL.md; MATRIX-CHECKLIST.md.
+
+---
+
+## 095. Three cases about newlines compared nothing with nothing, and read MATCH
+
+- **Date:** 2026-12-31
+- **Codebase:** this kit's differential runner, with the primary line's change
+  (its entry 072, part of it from the nmap line's 011), and lsof-rs's matrix
+- **What happened:** the runner now fails a case where neither side prints,
+  unless it says `silent = true`. On the first run 314 of the 1,383 cases here
+  were silent. Most are refusals and exclusions, whose point is that nothing is
+  listed. Three were not. `rx-dot-takes-a-newline` and
+  `rx-non-matching-list-takes-a-newline` asked for a command of `nl`, one
+  character, `c`, and the fixture's ends in `c\x`; `rx-class-punct-twice` asked
+  for two punctuation marks together, and no fixture has them. Each printed
+  nothing from both programs from the day it was written. The first two could
+  not have shown what they said in any case: the C holds a newline in a command
+  as `?`, so `-c` never meets one.
+  CI then found six more that a run as root cannot show. CI's user is not root,
+  and `-t` and `-w` drop the rows of a process its user may not read. Four of the
+  six pin DIVERGENCES row 69, and in CI they had compared nothing.
+  Also: a refusal to compare (no such binary, an unreadable matrix) and a crash
+  exited 1, the status that means "they differ".
+- **The rule.** An empty answer is compared only if the author said to expect one.
+  Give a "matches" case a fixture that matches, and look at the row it prints.
+- **Kit change:** SILENT and NOT-SILENT verdicts, the `silent` key, exit 2 for
+  anything not judged, and `--fixture-check`. The three patterns are corrected,
+  the six cases print for any user, and 311 cases are declared. They were read by name and comment, and not each
+  traced: `silent = true` says that the silence is expected, not that it was
+  proved to have the right cause. The primary line's `expect_rc` exemption was
+  not brought over; this copy has no such key.
+- **Section amended:** harnesses/differential/diff_run.py;
+  harnesses/golden/golden.py; harnesses/perf/perf_gate.py;
+  harnesses/diff-fuzz/diff_fuzz.py; lsof-rs/differential/linux-matrix.toml;
+  skills/porting-kit-oracle/SKILL.md; MATRIX-CHECKLIST.md.
+
+---
+
+## 096. Three crates with `unsafe` in them were in no row of the tracker
+
+- **Date:** 2026-12-31
+- **Codebase:** lsof-rs's `progress.json`, with the primary line's `drift` (its
+  entry 073, from the nmap line's 021 and 027)
+- **What happened:** `lsof-sigpipe`, `lsof-getpw` and `lsof-ctype` were added in
+  November and December, each to hold `unsafe` code out of the crates that forbid
+  it, and none was added to `progress.json`. The ledger gate that requires a
+  sanitizer for every tracked crate (#042) reads its list from that file, so it
+  passed without asking about them. CI did run Miri and the unsafe audit on all
+  three, by name, so the gap was in the record and not in the checking.
+- **The rule.** Check a list of what is covered against the thing it lists.
+- **Kit change:** `progress.py drift --src DIR` fails on a crate no row names, and
+  on a row with no crate. The primary line's works by source file, because its
+  modules are files; this table's are crates. The three are now rows, at
+  `differential`: no fuzz target enters them directly.
+- **Section amended:** harnesses/progress/progress.py; lsof-rs/progress.json;
+  skills/porting-kit-module/SKILL.md; .github/workflows/lsof-rs-ci.yml.
+
+---
+
+## 097. The CI a port copies left out the paths its jobs read
+
+- **Date:** 2026-12-31
+- **Codebase:** this kit's CI template, with the primary line's changes (its
+  entries 066 and 074)
+- **What happened:** the template's path filter named neither the kit nor the
+  fuzz crate, its fuzz crate was first compiled by the fuzz run, code behind a
+  feature was never linted, each push to a pull request ran everything twice, and
+  it installed whichever cargo-audit and cargo-deny were newest.
+- **The rule.** Read the absence of a check as a failure (#014, #034), and make
+  the template follow the fixes its own port has had.
+- **Kit change:** those five in the template, and a line in the audit skill to list
+  merged commits with no check run. Not brought over: the primary line's pinned
+  `rust-toolchain.toml` (its entry 068). lsof-rs's CI builds with whatever
+  stable is current, so a release can still turn it red with no change here.
+- **Section amended:** harnesses/ci/porting-ci.template.yml;
+  skills/porting-kit-audit/SKILL.md; harnesses/fuzz/gen_fuzz_target.sh.
+
+---
+
+## 098. What every case shares, no case tests
+
+- **Date:** 2026-12-31
+- **Codebase:** the nmap line's log, as the primary line read it (its entries 075
+  and 076)
+- **What happened:** two nmap defects lived for milestones because every matrix
+  row passed the same two flags. A parser of bytes was ported through `&str` and
+  panicked. A crash file put down to a leftover mutant was real. None is a
+  finding about lsof-rs; #067 and #081 are this port's own of the same kinds.
+- **The rule.** Look for what is the same in every row: a flag, a data file, a
+  fixture, a host. It is an input that the matrix does not vary.
+- **Kit change:** documentation only. Nothing here was checked against lsof-rs's
+  own matrix.
+- **Section amended:** MATRIX-CHECKLIST.md; skills/porting-kit-oracle/SKILL.md;
+  skills/porting-kit-module/SKILL.md; skills/porting-kit-kickoff/SKILL.md;
+  SECURITY-CHECKLIST.md.

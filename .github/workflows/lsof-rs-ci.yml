@@ -209,7 +209,7 @@ jobs:
         #
         # The self-test runs the scanner on its own fixtures, so it is not the
         # control, and control-coverage no longer counts it as one (LESSONS #082):
-        # control-coverage: exempt harnesses/c-flaw-scan/scan_c_flaws.py -- a Phase-0 inventory of the C, run once and triaged: lsof-rs/coverage/c-flaw-scan.json (98 hits; the scope THREAT-MODEL.md §6b gives reproduces it exactly, 2026-10-04). The C here does not change, so a CI rerun would only repeat it.
+        # control-coverage: exempt harnesses/c-flaw-scan/scan_c_flaws.py -- a Phase-0 inventory of the C, run once and triaged: lsof-rs/coverage/c-flaw-scan.json (119 hits; the scope THREAT-MODEL.md §6b gives reproduces it exactly, 2026-12-31). The C here does not change, so a CI rerun would only repeat it.
         run: python3 ../porting-kit/harnesses/c-flaw-scan/scan_c_flaws.py --self-test
 
       - name: ledgers exist (progress, divergences, fuzz target, sanitizer per crate)
@@ -217,6 +217,12 @@ jobs:
         # this port reached 1.0 with three of the four absent while every gate
         # was green, because no gate looked. Now one does.
         run: python3 ../porting-kit/harnesses/ledgers/check_ledgers.py . --ci-dir ../.github/workflows
+
+      - name: no crate missing from the tracker
+        # Every reader of progress.json, the ledger step above included, trusts
+        # its own list, and three crates with `unsafe` in them were in no row
+        # for weeks (porting-kit LESSONS #096).
+        run: python3 ../porting-kit/harnesses/progress/progress.py --file progress.json drift --src crates
 
       - name: threat model filled in
         # PLAYBOOK Phase 0 lists THREAT-MODEL.md among its required artifacts and
@@ -560,6 +566,16 @@ jobs:
         # property of the program; wall clock on a shared runner is a property
         # of the rest of the machine.
         run: python3 differential/resource_gate.py --oracle ../lsof --rust target/release/lsof --warn-wall
+
+      - name: scaling gate (cost grows no faster than THREAT-MODEL.md §2b says)
+        # The resource gate compares the two at one load, and a ratio at one
+        # size cannot see growth (porting-kit LESSONS #093). This makes 1x to
+        # 16x of what another user controls (descriptors, sockets, mappings,
+        # threads, arguments, directory entries) and fits the exponent.
+        # Each run calls porting-kit/harnesses/scaling/scale_check.py.
+        run: |
+          python3 differential/scale_gate.py --self-test
+          python3 differential/scale_gate.py --rust target/release/lsof
 
   miri:
     # control-coverage: exempt harnesses/sanitizers/run_sanitizers.sh -- runs miri directly, with a PINNED nightly the harness cannot express

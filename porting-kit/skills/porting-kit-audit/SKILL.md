@@ -24,7 +24,7 @@ oracle is at gate 2 of 6, not done.
 2. **No UB:** `bash porting-kit/harnesses/sanitizers/run_sanitizers.sh all .`
    (Miri + ASan; rustc has no UB sanitizer, so the `ubsan` mode runs Miri. TSan for
    threaded code — the class that hides the hang bugs.)
-3. **No panic on input:** `cargo fuzz list` then a 60s smoke per target. Any crash blocks.
+3. **No panic on input:** `cargo +nightly fuzz list` then a 60s smoke per target. Any crash blocks.
 4. **Clean supply chain:** `bash porting-kit/harnesses/supply-chain/run_supply_chain.sh .`
    (`cargo audit` + `cargo deny`: no advisories, licenses allow-listed, crates.io-only.)
 5. **No silent drift:** the differential shows MATCH or a ledgered divergence
@@ -51,7 +51,13 @@ oracle is at gate 2 of 6, not done.
      rather than measure the machine it happens to run on. PLAYBOOK Phase 5 already
      records the manual form of this (LESSONS #15's field checkpoint); a gate that
      manufactures the dimension gets it on every push.
-8. **CI hygiene** (LESSONS #5; LESSONS #035; LESSONS #049; LESSONS #054). Run the
+   **Cost bounded:** each §2b row of `THREAT-MODEL.md` has a
+   `python3 porting-kit/harnesses/scaling/scale_check.py` run in the gate, and it
+   passes (LESSONS #093, `RESOURCE-BOUNDS.md`). A ratio at one size cannot see a
+   quadratic.
+8. **CI ran at all** (LESSONS #097): a merged commit with no check run has no
+   verdict. List the commits since the last audit and the check runs on each.
+   **CI hygiene** (LESSONS #5; LESSONS #035; LESSONS #049; LESSONS #054). Run the
    platform ledger — don't eyeball the providers:
    `python3 porting-kit/harnesses/platforms/check_platforms.py`. It discovers
    platforms from the tree and CI configs across **every** provider, and fails

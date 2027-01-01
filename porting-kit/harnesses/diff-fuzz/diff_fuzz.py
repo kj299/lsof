@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # KIT-IMPORT: from the c2rust-port lineage of this kit.
-# Re-cited: #4->#004, #6->#036, #8->#043, #14->#037, #16->#050;
+# Re-cited: #4->#004, #6->#036, #8->#043, #14->#037, #16->#050, #72->#095;
 #          #36 by title (no entry in this log).
 # Local: #080, #084.
 """Differential fuzzing — feed the SAME generated input to the C oracle and the
@@ -617,4 +617,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    D.run_cli(main)  # a refusal or a crash is exit 2, not a finding (LESSONS #095)

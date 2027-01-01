@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # KIT-IMPORT: from the c2rust-port lineage of this kit.
-# Re-cited: #6->#036, #16->#050, #48->#069, #50->#072.
+# Re-cited: #6->#036, #16->#050, #48->#069, #50->#072, #70->#093.
 """Threat-model gate — a port must not reach cutover with an UNFILLED threat
 model. Hard-fails (exit 1) on leftover placeholders or a missing required
 section.
@@ -43,6 +43,9 @@ import sys
 REQUIRED_SECTIONS = [
     ("assets", re.compile(r"asset", re.I)),
     ("trust boundaries", re.compile(r"trust\s+boundar", re.I)),
+    # An availability bound nobody wrote down cannot be gated: scale_check.py
+    # judges the exponents this section declares (LESSONS #093).
+    ("resource bounds", re.compile(r"resource\s+bound", re.I)),
     ("privilege transitions", re.compile(r"privilege", re.I)),
     ("attacker capabilities", re.compile(r"attacker", re.I)),
     ("non-goals", re.compile(r"non-?goal", re.I)),
@@ -129,6 +132,11 @@ _FILLED = """# Threat model - portlib
 |---|---|---|---|
 | stdin document | pipe | untrusted | `port_core::parser` |
 
+## 2b. Resource bounds
+| Size axis | Time | Memory |
+|---|---|---|
+| bytes of the document | n^1 | n^1 |
+
 ## 3. Privilege transitions
 None: the tool never elevates and drops CAP_NET_RAW at startup.
 
@@ -176,6 +184,11 @@ def _self_test() -> int:
             chk("the shipped template PASSES the --template structure check",
                 rc(shipped, True) == 0)
 
+        # LESSONS #093: no resource bounds section, no bound to gate.
+        nobounds = os.path.join(d, "nobounds.md")
+        open(nobounds, "w").write(_FILLED.replace("Resource bounds", "Sizes"))
+        chk("a threat model with no resource bounds section FAILS", rc(nobounds, False) == 1)
+
         # Fail closed: a missing file is a FAILURE, not a skip.
         chk("a missing threat model FAILS (fail closed, never skip)",
             rc(os.path.join(d, "nope.md"), False) == 1)
@@ -187,7 +200,7 @@ def _self_test() -> int:
         # the length check off unnoticed. Every heading, nothing unfilled, too
         # short: length alone.
         short = os.path.join(d, "short.md")
-        open(short, "w").write("# Assets\n# Trust boundaries\n# Privilege\n"
+        open(short, "w").write("# Assets\n# Trust boundaries\n# Resource bounds\n# Privilege\n"
                                "# Attacker\n# Non-goals\n# C-defect\n")
         chk("a stub with every section and nothing unfilled still FAILS on length",
             rc(short, False) == 1)

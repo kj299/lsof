@@ -79,12 +79,14 @@ while [[ $# -gt 0 ]]; do
 done
 
 emit "$MODULE" "$CRATE" "$OUT"
+# `+nightly` below: a pinned rust-toolchain.toml would otherwise hand cargo-fuzz
+# the stable compiler, which cannot build it (LESSONS #097).
 cat <<EOF
 
 Next steps (one-time, if not already set up):
   cargo install cargo-fuzz
   cargo fuzz init                       # if this crate has no fuzz/ yet
-  cargo fuzz run $MODULE -- -max_total_time=60     # smoke
-  cargo fuzz run $MODULE                            # deep (nightly / CI schedule)
+  cargo +nightly fuzz run $MODULE -- -max_total_time=60     # smoke
+  cargo +nightly fuzz run $MODULE                            # deep (nightly / CI schedule)
 Seed the corpus with real inputs and any crash reproducers you find.
 EOF

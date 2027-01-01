@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # KIT-IMPORT: from the c2rust-port lineage of this kit.
-# Re-cited: #48->#069, #50->#072.
+# Re-cited: #48->#069, #50->#072, #72->#095.
 """Performance gate — a Rust port that is far slower than the C is a *specific
 bug*, not "the cost of Rust": a needless copy, a missed `--release` build, bounds
 checks in a hot loop, an accidental O(n^2). This gate measures the Rust rewrite
@@ -246,4 +246,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    D.run_cli(main)  # a refusal or a crash is exit 2, not a finding (LESSONS #095)

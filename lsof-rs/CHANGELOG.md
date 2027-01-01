@@ -11,6 +11,13 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — a gate on how cost grows (2026-12-31)
+
+- CI now measures how lsof-rs's time and memory grow with eight sizes another
+  user can choose, and fails when one grows faster than `THREAT-MODEL.md` §2b
+  declares. `lsof -K` is quadratic in the threads of one process, as in the C;
+  it is declared there and not changed. No output changes.
+
 ## [3.0.0] — 2026-12-27
 
 lsof-rs reads its command line, and prints, much closer to the C lsof 4.99.6.

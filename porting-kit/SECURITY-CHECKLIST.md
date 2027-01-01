@@ -30,6 +30,14 @@ to safety and security" — this is that list.
 - [ ] **No UB.** Miri passes on the pure logic; ASan passes over the FFI layer;
       TSan if the module shares state across threads (lsof-rs's hang class).
       rustc has no UB sanitizer: the harness's `ubsan` mode runs Miri.
+- [ ] **It can be stopped while idle.** A module that owns a thread, a helper or a
+      blocking handle has a test, on the real resource and not a mock, that drops
+      it with nothing arriving (the nmap line's entry 017).
+- [ ] **Bounded cost on hostile input.** Each size another user can choose
+      (descriptors, mappings, entries, names, a length) is a row of
+      `THREAT-MODEL.md` §2b and a `scaling/scale_check.py` run (LESSONS #093;
+      [`RESOURCE-BOUNDS.md`](RESOURCE-BOUNDS.md)). A faithful port of the C brings
+      the C's costs with it (LESSONS #079).
 - [ ] **Integer safety.** `overflow-checks = true`; size math uses
       `checked_*`/`saturating_*`; no `as` truncation on lengths/offsets from
       input. (Closes the C `malloc(a*b)` overflow class.)
