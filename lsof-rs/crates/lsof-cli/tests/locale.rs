@@ -134,18 +134,20 @@ fn a_latin_1_locale_is_written_its_own_bytes() {
 #[test]
 #[cfg_attr(miri, ignore = "miri cannot spawn a process")]
 fn a_command_regex_is_read_in_the_environments_locale() {
-    let dir = Dir::new("regex");
-    let program = dir.0.join("caf\u{e9}");
-    std::fs::copy("/bin/sleep", &program).expect("a program of our own");
-    let mut child = Command::new(&program)
-        .arg("60")
+    // A shell that names itself, says so, and waits for its stdin to close.
+    // (Not a copy of sleep(1) under the name: where the coreutils are one
+    // program for all, that ends at once under a name it does not know.)
+    let mut child = Command::new("sh")
+        .args(["-c", r"printf 'caf\303\251' > /proc/$$/comm; echo; read x"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .expect("the process");
-    // Its name is there once it is running its own program.
-    let comm = format!("/proc/{}/comm", child.id());
-    while std::fs::read(&comm).is_ok_and(|c| c != b"caf\xc3\xa9\n") {
-        std::thread::yield_now();
-    }
+    let mut named = [0u8; 1];
+    let mut said = child.stdout.take().expect("piped");
+    std::io::Read::read_exact(&mut said, &mut named).expect("it named itself");
+    let comm = std::fs::read(format!("/proc/{}/comm", child.id())).expect("it waits");
+    assert_eq!(comm, "caf\u{e9}\n".as_bytes());
     let pid = child.id().to_string();
     let found = |locale: &str, regex: &[u8]| {
         let out = Command::new(env!("CARGO_BIN_EXE_lsof"))
