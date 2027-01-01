@@ -38,7 +38,7 @@ Cut `winlsof-v1.0.0` when — and only when — every **required** box is checke
 | 2 | **Elevation blind spot dispositioned**: the privilege-hint logic is CI-tested on both elevation branches on every push, and the residue is a documented per-release checkpoint (this doc, below). | ✅ |
 | 3 | **Signed releases** — **OPTIONAL, not a 1.0 blocker.** Unsigned `lsof.exe` + a published SHA-256 is the accepted default shipping posture; signing can be added later via [`code-signing.md`](code-signing.md) if desired. See *Why signing is optional* below. | ◻️ optional (deferred by choice) |
 | 4 | **Fuzz saturation**: the argument parser is fuzzed to the point of diminishing returns — cumulative deep-fuzz effort with an accumulating corpus, coverage plateaued, and **zero findings**. Measured, not timed; see *How criterion 4 is measured* below. | ✅ met 2026-08-30 (evidence below) |
-| 5 | **Release-candidate field validation**: the **exact release artifact** (downloaded `lsof.exe`, not a local build) passes the full smoke suite on real Windows 11 hardware in **both** privilege modes — the per-release checkpoint below — with zero FAIL and zero hangs. | ⬜ per release — v0.4.0 ✅; v1.0.0 ❌; **v1.0.1 ✅** (see log) |
+| 5 | **Release-candidate field validation**: the **exact release artifact** (downloaded `lsof.exe`, not a local build) passes the full smoke suite on real Windows 11 hardware in **both** privilege modes — the per-release checkpoint below — with zero FAIL and zero hangs. | ⬜ per release — v0.4.0 ✅; v1.0.0 ❌; **v1.0.1 ✅**; **v3.0.0 ✅** (see log) |
 | 6 | **No open correctness findings**: no unledgered differential divergence, no open bug against rendered output, and [`known-limitations.md`](known-limitations.md) current as of the RC. | ✅ for the 1.0 RC |
 
 Criteria 5–6 are evaluated against the release candidate; 1, 2, 4 are standing
@@ -188,6 +188,7 @@ elevated) are expected and mirror each other.
 | v0.4.0 | 2026-08-30 | Win 11 build 26200 | 51 PASS / 0 FAIL / 8 SKIP | 57 PASS / 0 FAIL / 2 SKIP | ✅ union = all 59, 0 FAIL/hang; the 8⊕2 skips mirror exactly |
 | **v1.0.0** | 2026-08-30 | Win 11 build 26200 | 51 PASS / 0 FAIL / 8 SKIP | **56 PASS / 1 FAIL / 2 SKIP** | ❌ **failed** — `plus-D-directory-tree` exceeded 60 s elevated. Root-caused to a pre-existing defect; fixed in 1.0.1 |
 | **v1.0.1** | 2026-08-30 | Win 11 build 26200 | 51 PASS / 0 FAIL / 8 SKIP | 57 PASS / 0 FAIL / 2 SKIP | ✅ union = all 59, 0 FAIL/hang; skips mirror. `lsof +D %TEMP%` elevated: **214 s → 8.7 s** |
+| **v3.0.0** | 2027-01-01 | Win 11 build 26200 | 67 PASS / 0 FAIL / 9 SKIP | 74 PASS / 0 FAIL / 2 SKIP | ✅ union = all 76, 0 FAIL/hang; skips mirror |
 
 Notes for v0.4.0: the release's four new cases — structured `-T` `-F`/`-J` output
 and the `-iICMP`/`-iRAW` family filters — all pass elevated (correctly skipping
@@ -222,6 +223,12 @@ now reads **8.7 s** where it read 214 s, and the elevated suite's wall clock
 returned to its 31 s baseline (the failing v1.0.0 run took 92 s, essentially all
 of it in this one case). Both passes are clean, so criterion 5 is met and the
 required checklist is complete.
+
+**Notes for v3.0.0.** The published artifact (SHA-256 `859aec14…70e548`)
+passed every case in at least one mode. The suite took 1 min 48 s unelevated
+and 2 min 2 s elevated, against 53 s on the hosted runner; no case reached the
+60 s bound. The harness does not time single cases, so where the extra time
+went is not known. No pass over a downloaded 2.0.0 was ever recorded here.
 
 **What this episode is worth remembering for.** Every automated gate — 59 smoke
 cases, the socket differential, the coverage gate, saturation fuzzing — was
