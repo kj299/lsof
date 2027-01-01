@@ -259,7 +259,8 @@ fn every_locale_reads_an_expression_as_its_c_library_does() {
             }
         }
     }
-    assert_eq!((locales, cases), (13, 13 * 220));
+    // 220 each, and four that take a character of three bytes in two.
+    assert_eq!((locales, cases), (13, 13 * 220 + 4));
 }
 
 const BACK_REFERENCES: &str = include_str!("posix_regex_backref.txt");
