@@ -130,7 +130,7 @@ name = "fb-letters-may-be-escaped"
 rule = "a backslash before a letter is REG_EESCAPE (`\\w`) (183)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex/freebsd.rs"
-old = "        !(c == '\\'' || c == '`' || is_letter(c))"
+old = "        !(c == '\\'' || c == '`' || self.fb_letter(c))"
 new = "        !(c == '\\'' || c == '`')"
 
 [[mutant]]
@@ -301,7 +301,7 @@ name = "fb-escape-before-alphabetic"
 rule = "may_escape() refuses a letter alone (iswalpha, category L): a backslash before a letter number is taken (parity 1)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex/freebsd.rs"
-old = "        !(c == '\\'' || c == '`' || is_letter(c))"
+old = "        !(c == '\\'' || c == '`' || self.fb_letter(c))"
 new = "        !(c == '\\'' || c == '`' || c.is_alphabetic())"
 
 [[mutant]]
@@ -369,8 +369,8 @@ name = "fb-u0080-kept"
 rule = "CHaddrange(): a range ending at U+0080 leaves it out (measured)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex/freebsd.rs"
-old = "                    let finish = if u32::from(start) < NC && u32::from(finish) == NC {"
-new = "                    let finish = if false {"
+old = "if self.local.is_none() && u32::from(start) < NC && u32::from(finish) == NC"
+new = "if false"
 
 [[mutant]]
 name = "fb-case-negation-ignored"

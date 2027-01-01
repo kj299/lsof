@@ -39,8 +39,8 @@ name = "locale-never-registered"
 rule = "the environment's locale decides what is escaped (187)"
 [[mutant.edit]]
 file = "crates/lsof-cli/src/main.rs"
-old = '''        lsof_core::set_ctype(Box::new(LibcCtype(locale)));'''
-new = '''        let _ = Box::new(LibcCtype(locale));'''
+old = '''        lsof_core::set_ctype(Box::new(LibcCtype(Arc::new(locale))));'''
+new = '''        let _ = Box::new(LibcCtype(Arc::new(locale)));'''
 
 [[mutant]]
 name = "locale-that-is-not-there-is-utf8"

@@ -381,16 +381,18 @@ name = "rx-icase-list-read-as-typed"
 rule = "REG_ICASE: a list is read in upper case ([Z-a] is [Z-A], refused)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex.rs"
-old = '''            Item::Char(c) if self.icase => Item::Char(c.to_ascii_uppercase()),'''
-new = '''            Item::Char(c) if self.icase => Item::Char(c),'''
+old = '''            Item::Char(c) if self.icase && self.local.is_none() => {
+                Item::Char(c.to_ascii_uppercase())'''
+new = '''            Item::Char(c) if self.icase && self.local.is_none() => {
+                Item::Char(c)'''
 
 [[mutant]]
 name = "rx-icase-escaped-letter-matches"
 rule = "REG_ICASE: an escaped small letter matches nothing (glibc's defect, the C's answer)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex.rs"
-old = '''                Some(b'a'..=b'z') if self.icase => Kind::Never,'''
-new = '''                Some(b'a'..=b'z') if self.icase => Kind::Char,'''
+old = '''                Some(b'a'..=b'z') if self.icase && self.local.is_none() => Kind::Never,'''
+new = '''                Some(b'a'..=b'z') if self.icase && self.local.is_none() => Kind::Char,'''
 
 [[mutant]]
 name = "rx-alpha-takes-ascii-digits"

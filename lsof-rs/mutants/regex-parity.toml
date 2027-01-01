@@ -39,16 +39,16 @@ name = "rx-back-reference-to-the-crate"
 rule = "an expression with a back-reference goes to lsof-rs's own engine, not the crate"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex.rs"
-old = '''        let regex = if own || back_references || translated.cost > COST_LIMIT {'''
-new = '''        let regex = if own || translated.cost > COST_LIMIT {'''
+old = '''        let regex = if own || local || back_references || translated.cost > COST_LIMIT {'''
+new = '''        let regex = if own || local || translated.cost > COST_LIMIT {'''
 
 [[mutant]]
 name = "rx-cost-limit-still-the-crates"
 rule = "past the cost limit the crate is not asked"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex.rs"
-old = '''        let regex = if own || back_references || translated.cost > COST_LIMIT {'''
-new = '''        let regex = if own || back_references {'''
+old = '''        let regex = if own || local || back_references || translated.cost > COST_LIMIT {'''
+new = '''        let regex = if own || local || back_references {'''
 
 [[mutant]]
 name = "rx-size-limit-refused"
@@ -68,8 +68,12 @@ name = "rx-own-for-everything"
 rule = "the crate answers what it takes (new_own is the tests' and the fuzz target's)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex.rs"
-old = '''        Self::compile(dialect, expression, extended, icase, false)'''
-new = '''        Self::compile(dialect, expression, extended, icase, true)'''
+old = '''        Self::compile(dialect, None, expression, extended, icase, false)'''
+new = '''        Self::compile(dialect, None, expression, extended, icase, true)'''
+[[mutant.edit]]
+file = "crates/lsof-core/src/posix_regex.rs"
+old = '''        Self::compile(dialect, charset, expression, extended, icase, false)'''
+new = '''        Self::compile(dialect, charset, expression, extended, icase, true)'''
 
 [[mutant]]
 name = "rx-tree-limit-off-by-one"
@@ -153,10 +157,10 @@ name = "rx-negated-list-takes-what-it-names"
 rule = "a non-matching list takes a character none of its sets takes"
 [[mutant.edit]]
 file = "crates/lsof-core/src/posix_regex/engine.rs"
-old = '''            if self.sets.iter().any(|s| s.take(command, at) == Some(len)) {
+old = '''            if sets.iter().any(|s| s.take(command, at) == Some(len)) {
                 return 0;
             }'''
-new = '''            if self.sets.iter().all(|s| s.take(command, at) == Some(len)) {
+new = '''            if sets.iter().all(|s| s.take(command, at) == Some(len)) {
                 return 0;
             }'''
 
