@@ -519,6 +519,26 @@ mod tests {
         );
     }
 
+    /// A command with nothing to escape is cut to the width too, a `putc()`
+    /// a byte, and says how many columns it took.
+    #[test]
+    fn a_plain_command_is_cut_to_the_width() {
+        for (width, want) in [
+            (0, ""),
+            (7, "abcdefg"),
+            (10, "abcdefghij"),
+            (12, "abcdefghij"),
+        ] {
+            let mut calls = crate::render::Calls::new();
+            let used = U.command_bytes_truncated_calls(b"abcdefghij", width, &mut calls);
+            assert_eq!(
+                (used, calls.bytes()),
+                (want.len(), want.as_bytes()),
+                "{width}"
+            );
+        }
+    }
+
     /// The pieces reach a sink in order and whole whatever it takes of them:
     /// more of them than one batch has, and a sink that takes a few bytes at
     /// a time.
