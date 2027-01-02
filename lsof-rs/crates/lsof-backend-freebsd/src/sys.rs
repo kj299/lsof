@@ -4,7 +4,8 @@
 //! Four libc functions, each declared with the prototype FreeBSD's headers
 //! give it (`sys/sysctl.h`, `sys/mount.h`, `unistd.h`), each wrapped in one
 //! safe function that owns its buffer and hands back bytes; and
-//! `geteuid(2)` and `closefrom(2)`, which take no buffer. What the bytes
+//! `geteuid(2)` and `closefrom(2)`, which take no buffer; and the name
+//! lookups of `netdb.h`, described at [`host_by_addr`]. What the bytes
 //! mean is [`crate::kinfo`]'s business, in safe code; nothing here interprets
 //! them, casts them to a struct, or keeps a pointer past the call.
 //!
@@ -14,12 +15,13 @@
 //! older layout is reachable only through `FBSD_1.0` explicitly, which
 //! nothing here names.
 
-use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CString};
+use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr, CString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use crate::layout;
+use crate::netnames::{asked, str_at, Asked};
 
 extern "C" {
     fn sysctl(
@@ -41,7 +43,65 @@ extern "C" {
     fn statfs(path: *const c_char, buf: *mut c_void) -> c_int;
     fn geteuid() -> u32;
     fn closefrom(lowfd: c_int);
+    fn gethostbyaddr_r(
+        addr: *const c_void,
+        len: c_uint,
+        af: c_int,
+        host: *mut Hostent,
+        buf: *mut c_char,
+        buflen: usize,
+        result: *mut *mut Hostent,
+        h_errno: *mut c_int,
+    ) -> c_int;
+    fn getservbyport_r(
+        port: c_int,
+        proto: *const c_char,
+        serv: *mut Servent,
+        buf: *mut c_char,
+        buflen: usize,
+        result: *mut *mut Servent,
+    ) -> c_int;
+    fn getservbyname_r(
+        name: *const c_char,
+        proto: *const c_char,
+        serv: *mut Servent,
+        buf: *mut c_char,
+        buflen: usize,
+        result: *mut *mut Servent,
+    ) -> c_int;
+    fn getservent_r(
+        serv: *mut Servent,
+        buf: *mut c_char,
+        buflen: usize,
+        result: *mut *mut Servent,
+    ) -> c_int;
+    fn setservent(stayopen: c_int);
+    fn endservent();
 }
+
+/// `struct hostent` (`netdb.h`).
+#[repr(C)]
+struct Hostent {
+    h_name: *mut c_char,
+    h_aliases: *mut *mut c_char,
+    h_addrtype: c_int,
+    h_length: c_int,
+    h_addr_list: *mut *mut c_char,
+}
+
+/// `struct servent` (`netdb.h`).
+#[repr(C)]
+struct Servent {
+    s_name: *mut c_char,
+    s_aliases: *mut *mut c_char,
+    s_port: c_int,
+    s_proto: *mut c_char,
+}
+
+/// An address as `gethostbyaddr_r()` reads it: as a `struct in6_addr`,
+/// whose words are of four bytes, so aligned as one.
+#[repr(C, align(4))]
+struct Addr([u8; 16]);
 
 /// How many times a read that raced a growing table is tried again.
 const TRIES: usize = 8;
@@ -158,4 +218,139 @@ pub fn close_from(lowfd: c_int) {
     // has opened anything, when the only descriptors safe code holds are
     // std's stdin, stdout and stderr, 0 to 2, below `lowfd` (3).
     unsafe { closefrom(lowfd) }
+}
+
+/// `gethostbyaddr_r(3)` of `ip` into a buffer of `room` bytes: the name it
+/// found. The system's own walk of `nsswitch.conf(5)`'s `hosts:` sources,
+/// waiting on a name server as long as `resolv.conf(5)` says, as the C's
+/// `gethostbyaddr()`, which is this call into a buffer of libc's
+/// (`lib/libc/net/gethostnamadr.c`).
+///
+/// This and the three calls below share their rules. Each is given a struct
+/// and a buffer of this module's, and the buffer's true length; nothing is
+/// read through a pointer libc wrote: a result counts only where the result
+/// pointer is the struct given, and a string only where it lies in the
+/// buffer given ([`str_at`]), which is where libc's sources put it. libc
+/// aligns what pointers it stores there itself (`ALIGN()` in
+/// `__copy_hostent()`, `_ALIGN()` in `parse_result()`). Each is
+/// thread-safe: libc's state for them is the thread's.
+pub fn host_by_addr(ip: std::net::IpAddr, room: usize) -> Option<Vec<u8>> {
+    let mut addr = Addr([0; 16]);
+    let (len, af) = match ip {
+        std::net::IpAddr::V4(v4) => {
+            addr.0[..4].copy_from_slice(&v4.octets());
+            (4, layout::sock::AF_INET)
+        }
+        std::net::IpAddr::V6(v6) => {
+            addr.0 = v6.octets();
+            (16, layout::sock::AF_INET6)
+        }
+    };
+    let mut host = Hostent {
+        h_name: std::ptr::null_mut(),
+        h_aliases: std::ptr::null_mut(),
+        h_addrtype: 0,
+        h_length: 0,
+        h_addr_list: std::ptr::null_mut(),
+    };
+    let mut result = std::ptr::null_mut();
+    let mut h_errno = 0;
+    let mut buf = vec![0u8; room];
+    // SAFETY: `addr` is aligned and holds `len` bytes of an address of family
+    // `af`; `host`, `result` and `h_errno` are live locals of the types
+    // `netdb.h` names; `buf` is writable for the `buf.len()` bytes given.
+    let rc = unsafe {
+        gethostbyaddr_r(
+            addr.0.as_ptr().cast(),
+            len,
+            af,
+            &mut host,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut result,
+            &mut h_errno,
+        )
+    };
+    (rc == 0 && result == std::ptr::addr_of_mut!(host))
+        .then(|| str_at(&buf, host.h_name as usize))
+        .flatten()
+        .map(<[u8]>::to_vec)
+}
+
+/// `getservbyport_r(3)` of `port` (in host order) and `proto`.
+pub fn service_by_port(port: u16, proto: &CStr, buf: &mut [u8]) -> Asked {
+    serv(buf, |serv, buf, result| {
+        // SAFETY: `proto` is NUL-terminated and outlives the call; `serv`
+        // and `result` are `serv()`'s own; `buf` is writable for its length.
+        unsafe {
+            getservbyport_r(
+                c_int::from(port.to_be()),
+                proto.as_ptr(),
+                serv,
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                result,
+            )
+        }
+    })
+}
+
+/// `getservbyname_r(3)` of `name` and `proto`.
+pub fn service_by_name(name: &CStr, proto: &CStr, buf: &mut [u8]) -> Asked {
+    serv(buf, |serv, buf, result| {
+        // SAFETY: as in `service_by_port`, `name` as `proto`.
+        unsafe {
+            getservbyname_r(
+                name.as_ptr(),
+                proto.as_ptr(),
+                serv,
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                result,
+            )
+        }
+    })
+}
+
+/// `getservent_r(3)`: the next entry of this thread's scan.
+pub fn next_service(buf: &mut [u8]) -> Asked {
+    serv(buf, |serv, buf, result| {
+        // SAFETY: as in `service_by_port`.
+        unsafe { getservent_r(serv, buf.as_mut_ptr().cast(), buf.len(), result) }
+    })
+}
+
+/// `endservent(3)` and, to `start` a scan, `setservent(1)` after it, as the
+/// C's `fill_porttab()` opens and closes its own.
+pub fn service_scan(start: bool) {
+    // SAFETY: neither takes a pointer; they open, rewind and close the
+    // thread's own streams of the services database, which nothing here
+    // holds.
+    unsafe {
+        endservent();
+        if start {
+            setservent(1);
+        }
+    }
+}
+
+/// One `getserv*_r()` call, read by [`asked`].
+fn serv(
+    buf: &mut [u8],
+    call: impl FnOnce(*mut Servent, &mut [u8], *mut *mut Servent) -> c_int,
+) -> Asked {
+    let mut serv = Servent {
+        s_name: std::ptr::null_mut(),
+        s_aliases: std::ptr::null_mut(),
+        s_port: 0,
+        s_proto: std::ptr::null_mut(),
+    };
+    let mut result = std::ptr::null_mut();
+    let rc = call(&mut serv, buf, &mut result);
+    let entry = (result == std::ptr::addr_of_mut!(serv)).then_some((
+        serv.s_name as usize,
+        serv.s_port,
+        serv.s_proto as usize,
+    ));
+    asked(rc, entry, buf)
 }

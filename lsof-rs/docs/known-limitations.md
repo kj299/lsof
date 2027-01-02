@@ -286,8 +286,10 @@ Windows** lsof-rs names both by default as before (hosts by reverse DNS
 through `GetNameInfoW`, ports from a built-in table of common services;
 bounded at 2 s, each distinct address once: see
 [Sockets](#on-windows-socket-host-names-cost-up-to-2-s-per-distinct-address)),
-and `-n`/`-P`/`+n`/`+P` read the same flags. On FreeBSD nothing is named
-(DIVERGENCES 185: measured, the C names both there).
+and `-n`/`-P`/`+n`/`+P` read the same flags. **On
+FreeBSD** both are named by default as the C names them, by asking the
+system's C library (DIVERGENCES 185), so there too a run that lists an
+Internet socket may send DNS queries, and `-n -P` sends none.
 
 What lsof-rs does resolve, on every platform, is a name it is **given**: `-i
 @localhost` and `-i :http` are looked up where the option is read, as the C
@@ -310,9 +312,7 @@ meet. Each number is a row there, with the measurement behind it.
   `-b` against a server that does not answer), nullfs, jails (140). IPv6
   beyond `::1` (site-local, link-local with a scope, the host's own
   address) was measured by the parity review and is the same (140, 180).
-  - **Nothing is named** (185): a socket's host and port are numbers, as if
-    `-n -P` were always given, where the C prints `localhost:41000->*:*` and
-    `127.0.0.1:nfsd`. `+M` is read and asks no portmapper: where no
+  - **No portmapper** (185): `+M` is read and asks no portmapper: where no
     `rpcbind` runs, the C's `+M` blocks on a run that lists an Internet
     socket (measured: `-n -P -o +M` was still waiting after 30 seconds),
     and lsof-rs returns at once, a difference kept for safety (185).

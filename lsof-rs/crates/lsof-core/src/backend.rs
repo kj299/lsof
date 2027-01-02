@@ -383,8 +383,8 @@ pub trait Backend {
     /// follow them ([`crate::sockname`]), for the core to look its hosts and
     /// ports up in print order with the C's caches, as `printinaddr()` does
     /// (DIVERGENCES 154). `None`, the default, where the backend names its
-    /// sockets itself (Windows, at gather time) or does not name them at all
-    /// (FreeBSD): the NAME it wrote is printed as it stands.
+    /// sockets itself (Windows, at gather time): the NAME it wrote is printed
+    /// as it stands.
     fn name_service(&self) -> Option<Box<dyn crate::sockname::NameService>> {
         None
     }
