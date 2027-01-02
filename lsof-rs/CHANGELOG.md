@@ -13,7 +13,7 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed — a large listing is faster (2027-01-02)
 
-- Listing a whole host with 400 extra processes takes about 1.1 times as long
+- Listing a whole host with 400 extra processes takes 1.1 to 1.2 times as long
   as the C's, where it took 1.6. The table no longer builds the COMMAND and
   NAME of each row twice to print them once, and it hands a row's text to the
   output buffer together. No output changes, nor what is lost when a write
