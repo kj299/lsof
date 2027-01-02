@@ -55,7 +55,9 @@
 //! common case — because the borrowing functions return [`Cow::Borrowed`].
 
 use std::borrow::Cow;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+
+use crate::posix_regex::Charset;
 
 /// What the locale says of a byte past ASCII, as the C asks it.
 pub trait Ctype: Send + Sync {
@@ -65,6 +67,11 @@ pub trait Ctype: Send + Sync {
     fn step(&self, text: &[u8]) -> (usize, bool);
     /// `isprint(b)`, all `safestrprtn()` asks.
     fn byte_prints(&self, b: u8) -> bool;
+    /// What `-c /regex/` is read by, where that is not plain UTF-8
+    /// (DIVERGENCES 38). Asked once.
+    fn charset(&self) -> Option<Charset> {
+        None
+    }
 }
 
 static CTYPE: OnceLock<Box<dyn Ctype>> = OnceLock::new();
@@ -79,6 +86,16 @@ pub fn set_ctype(ctype: Box<dyn Ctype>) {
 /// What answers: what was registered, else [`Utf8`].
 fn ctype() -> &'static dyn Ctype {
     CTYPE.get().map_or(&Utf8, |c| &**c)
+}
+
+/// The locale's [`Ctype::charset`].
+pub(crate) fn charset() -> Option<Arc<Charset>> {
+    static CHARSET: OnceLock<Option<Arc<Charset>>> = OnceLock::new();
+    // Nothing is kept before there is one to ask.
+    let ctype = CTYPE.get()?;
+    CHARSET
+        .get_or_init(|| ctype.charset().map(Arc::new))
+        .clone()
 }
 
 /// The rule where no C library is asked: UTF-8, every character printed but

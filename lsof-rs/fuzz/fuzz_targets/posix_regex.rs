@@ -25,10 +25,18 @@
 // that ran out of its budget or its memory finds no match given four
 // times both either, so that no match is missed for want of a budget a
 // little larger (the kind of miss a review found on 15-byte names).
+//
+// Two more bits read both under another locale (DIVERGENCES 38): "C", or a
+// made-up charset of one, two and four bytes a character, UTF-8 by name or
+// not, where the upper case of some is longer, or shorter, than they are.
+// Only the own engine answers there; the same contract, its oracle included.
+
+use std::sync::{Arc, OnceLock};
 
 use libfuzzer_sys::fuzz_target;
 use lsof_core::posix_regex::{
-    translate_in, CommandRegex, Dialect, ORACLE_COMMAND_MAX, OWN_COMMAND_MAX, SEARCH_BUDGET,
+    translate_in, Charset, CommandRegex, Dialect, Encoded, Multibyte, WideChar, ORACLE_COMMAND_MAX,
+    OWN_COMMAND_MAX, SEARCH_BUDGET,
 };
 
 /// The longest command matched: the longest process name Linux has; and,
@@ -44,6 +52,81 @@ const ORACLE_STEPS: u64 = 100_000;
 /// The longest command a search past its budget is asked again of, with
 /// four times the budget: a Linux name.
 const AGAIN_MAX: usize = 16;
+
+/// 0x81 to 0x9f begin a character of two bytes, 0xa0 to 0xaf one of four;
+/// `i` in upper case is one of two, and 0x81 0x69 one of one.
+struct MadeUp {
+    utf8: bool,
+}
+
+impl Multibyte for MadeUp {
+    fn is_utf8(&self) -> bool {
+        self.utf8
+    }
+    fn first(&self, text: &[u8]) -> Option<WideChar> {
+        let of = |bytes: &[u8]| {
+            let wc = bytes.iter().fold(0, |n, b| n << 8 | u32::from(*b));
+            Encoded::new(bytes, wc, wc & 0xffff)
+        };
+        let len = match text.first()? {
+            0 | 0xb0.. | 0x80 => return None,
+            0x81..=0x9f => 2,
+            0xa0..=0xaf => 4,
+            _ => 1,
+        };
+        let typed = of(text.get(..len)?)?;
+        let upper = match typed.bytes() {
+            b"i" => of(b"\x81i")?,
+            b"\x81i" => of(b"I")?,
+            [b] => of(&[b.to_ascii_uppercase()])?,
+            _ => typed,
+        };
+        Some(WideChar { typed, upper })
+    }
+    fn stray(&self, b: u8) -> u32 {
+        u32::from(b)
+    }
+}
+
+/// The charset two bits of the input pick.
+fn charset(which: u8) -> Option<&'static Arc<Charset>> {
+    static MADE: OnceLock<[Arc<Charset>; 3]> = OnceLock::new();
+    let made = MADE.get_or_init(|| {
+        let wide = |utf8| {
+            let mut c = Charset::c_locale();
+            for b in &mut c.bytes[0x80..] {
+                b.single = false;
+            }
+            c.wide = Some(Arc::new(MadeUp { utf8 }));
+            Arc::new(c)
+        };
+        [Arc::new(Charset::c_locale()), wide(false), wide(true)]
+    });
+    made.get(usize::from(which).checked_sub(1)?)
+}
+
+/// What is read under another locale than UTF-8.
+fn under(charset: &Arc<Charset>, dialect: Dialect, flags: u8, expression: &[u8], command: &[u8]) {
+    let (extended, icase) = (flags & 1 == 0, flags & 2 != 0);
+    let new = || CommandRegex::new_under(dialect, Some(charset), expression, extended, icase);
+    let regex = match new() {
+        Ok(regex) => regex,
+        Err(e) => {
+            assert!(!e.text_in(dialect).is_empty());
+            return;
+        }
+    };
+    assert_eq!(regex, new().expect("as before"));
+    let hit = regex.is_match(command);
+    if expression.is_empty() {
+        assert!(hit);
+    }
+    if command.len() <= ORACLE_COMMAND_MAX {
+        if let Some(every) = regex.oracle(command, ORACLE_STEPS) {
+            assert_eq!(hit, every);
+        }
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     // The first byte picks the flags and the grammar; a NUL parts the
@@ -77,6 +160,12 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let command = command.get(..COMMAND_MAX).unwrap_or(command);
+    if let Some(charset) = charset(flags >> 3 & 3) {
+        // FreeBSD's other charsets with longer characters are read as UTF-8.
+        if charset.wide.is_none() || dialect == Dialect::Glibc {
+            return under(charset, dialect, flags, expression, command);
+        }
+    }
     let translated = translate_in(dialect, expression, extended, icase);
     let own = CommandRegex::new_own_in(dialect, expression, extended, icase);
     match CommandRegex::new_in(dialect, expression, extended, icase) {

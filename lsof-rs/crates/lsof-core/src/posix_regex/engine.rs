@@ -49,10 +49,12 @@
 //! past either a command is taken as not matching (THREAT-MODEL.md has how
 //! often, measured), where glibc's own search is exponential and runs on.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use super::local::{self, Charset};
 use super::towupper::TOWUPPER;
 use super::RegexError;
 
@@ -83,6 +85,8 @@ pub(super) struct UnitSpec {
 pub(super) enum Node {
     Empty,
     Unit(UnitSpec),
+    /// The same under a locale that is not plain UTF-8 (`local.rs`).
+    Local(Arc<local::Unit>),
     Look(Look),
     Concat(Vec<u32>),
     Alt(Vec<u32>),
@@ -201,34 +205,52 @@ fn in_ranges<T: Ord + Copy>(ranges: &[(T, T)], x: T) -> bool {
 
 /// A unit, compiled.
 #[derive(Clone, Debug)]
-struct Unit {
-    negated: bool,
-    sets: Vec<Arc<Set>>,
+enum Unit {
+    Read { negated: bool, sets: Vec<Arc<Set>> },
+    Local(Arc<local::Unit>),
 }
 
 impl Unit {
     /// The lengths it can take at `at`, as a mask: bit `l` for `l` bytes.
     fn lengths(&self, command: &Command<'_>, at: usize) -> u8 {
-        if self.negated {
+        let (negated, sets) = match self {
+            Unit::Read { negated, sets } => (*negated, sets),
+            Unit::Local(unit) => {
+                let len = command
+                    .local
+                    .as_ref()
+                    .and_then(|t| t.take(unit, command.by_chars, at));
+                return len.map_or(0, |len| 1 << len.min(7));
+            }
+        };
+        if negated {
             // A character, and none of the sets takes it.
             let Some((_, len)) = command.char_at(at) else {
                 return 0;
             };
-            if self.sets.iter().any(|s| s.take(command, at) == Some(len)) {
+            if sets.iter().any(|s| s.take(command, at) == Some(len)) {
                 return 0;
             }
             return 1 << len;
         }
-        self.sets
-            .iter()
+        sets.iter()
             .filter_map(|s| s.take(command, at))
             .fold(0, |mask, len| mask | (1u8 << len.min(7)))
     }
 }
 
+/// A word operator, and the `regex` crate's answer for it: none under a
+/// locale that is not plain UTF-8, which says itself what a word is.
+type Word = (&'static str, Option<regex::bytes::Regex>);
+
 /// A command, read once for every unit that asks about it.
 struct Command<'a> {
-    bytes: &'a [u8],
+    /// As it is, or as [`local::Text`] has it, in upper case for `i`.
+    bytes: Cow<'a, [u8]>,
+    /// Its characters under a locale that is not plain UTF-8.
+    local: Option<local::Text>,
+    /// [`Engine::by_chars`], for those.
+    by_chars: bool,
     /// The character that starts at each offset, if one does, and its
     /// length.
     chars: Vec<Option<(char, usize)>>,
@@ -242,7 +264,21 @@ struct Command<'a> {
 }
 
 impl<'a> Command<'a> {
-    fn new(bytes: &'a [u8], looks: &[(&'static str, regex::bytes::Regex)], icase: bool) -> Self {
+    /// A command under a locale that is not plain UTF-8: the locale says
+    /// what its characters are, and which of them are a word's.
+    fn local(bytes: &[u8], looks: &[Word], charset: &Charset, upper: bool, by_chars: bool) -> Self {
+        let text = local::Text::new(charset, bytes, upper);
+        Self {
+            bytes: Cow::Owned(text.bytes.clone()),
+            chars: Vec::new(),
+            looks: looks.iter().map(|(look, _)| text.look(look)).collect(),
+            folded: Vec::new(),
+            local: Some(text),
+            by_chars,
+        }
+    }
+
+    fn new(bytes: &'a [u8], looks: &[Word], icase: bool) -> Self {
         let chars = (0..bytes.len())
             .map(|at| {
                 let rest = bytes.get(at..at.saturating_add(4).min(bytes.len()))?;
@@ -254,6 +290,9 @@ impl<'a> Command<'a> {
             .iter()
             .map(|(_, regex)| {
                 let mut holds = vec![false; bytes.len().saturating_add(1)];
+                let Some(regex) = regex else {
+                    return holds;
+                };
                 let mut from = 0usize;
                 while from <= bytes.len() {
                     let Some(found) = regex.find_at(bytes, from) else {
@@ -279,14 +318,18 @@ impl<'a> Command<'a> {
                         folded.extend_from_slice(same.encode_utf8(&mut buf).as_bytes());
                     }
                     super::Item::Byte(b) => folded.push(b),
+                    // `items()` reads UTF-8, and gives none.
+                    super::Item::Wide(_) => {}
                 }
             }
         }
         Self {
-            bytes,
+            bytes: Cow::Borrowed(bytes),
             chars,
             looks,
             folded,
+            local: None,
+            by_chars: false,
         }
     }
 
@@ -353,10 +396,13 @@ pub(super) struct Engine {
     units: Vec<Option<Unit>>,
     /// The word operators the expression has, and where each is in
     /// [`Command::looks`].
-    looks: Vec<(&'static str, regex::bytes::Regex)>,
+    looks: Vec<Word>,
     /// Whether a match starts only at a character's first byte.
     by_chars: bool,
     icase: bool,
+    /// The charset of a locale that is not plain UTF-8, and whether the
+    /// command is put in its upper case: glibc's `REG_ICASE`.
+    local: Option<(Arc<Charset>, bool)>,
     /// The groups each node's back-references read.
     reads: Vec<Mask>,
     /// The groups some back-reference names that each node sets.
@@ -383,11 +429,12 @@ impl Engine {
         root: Option<u32>,
         by_chars: bool,
         icase: bool,
+        local: Option<(Arc<Charset>, bool)>,
     ) -> Result<Self, RegexError> {
         let nodes = tree.nodes.clone();
         let mut sets: HashMap<&str, Arc<Set>> = HashMap::new();
         let mut units = Vec::with_capacity(nodes.len());
-        let mut looks: Vec<(&'static str, regex::bytes::Regex)> = Vec::new();
+        let mut looks: Vec<Word> = Vec::new();
         for node in &nodes {
             units.push(match node {
                 Node::Unit(spec) => {
@@ -403,14 +450,20 @@ impl Engine {
                         };
                         compiled.push(set);
                     }
-                    Some(Unit {
+                    Some(Unit::Read {
                         negated: spec.negated,
                         sets: compiled,
                     })
                 }
+                Node::Local(unit) => Some(Unit::Local(Arc::clone(unit))),
                 Node::Look(Look::Word(text)) => {
                     if !looks.iter().any(|(t, _)| t == text) {
-                        let regex = regex::bytes::Regex::new(text).map_err(|_| RegexError::Size)?;
+                        let regex = match local {
+                            Some(_) => None,
+                            None => {
+                                Some(regex::bytes::Regex::new(text).map_err(|_| RegexError::Size)?)
+                            }
+                        };
                         looks.push((text, regex));
                     }
                     None
@@ -446,7 +499,7 @@ impl Engine {
                     back_references = true;
                     (group_bit(usize::from(*n)), 0)
                 }
-                Node::Empty | Node::Unit(_) | Node::Look(_) => (0, 0),
+                Node::Empty | Node::Unit(_) | Node::Local(_) | Node::Look(_) => (0, 0),
             };
             if let (Some(rr), Some(ww)) = (reads.get_mut(id), writes.get_mut(id)) {
                 *rr = r;
@@ -530,7 +583,8 @@ impl Engine {
                     );
                 }
                 Node::Group { child, .. } => set(*child, here),
-                Node::Empty | Node::Unit(_) | Node::Look(_) | Node::BackRef(_) => {}
+                Node::Empty | Node::Unit(_) | Node::Local(_) | Node::Look(_) | Node::BackRef(_) => {
+                }
             }
         }
         Ok(Self {
@@ -540,6 +594,7 @@ impl Engine {
             looks,
             by_chars,
             icase,
+            local,
             reads,
             writes,
             must,
@@ -583,7 +638,7 @@ impl Engine {
         if command.len() > OWN_COMMAND_MAX {
             return (None, 0);
         }
-        let command = Command::new(command, &self.looks, self.icase);
+        let command = self.command(command);
         let starts = self.starts(&command).into_iter();
         if !self.back_references {
             let mat = self.matrix(root, &command);
@@ -614,12 +669,34 @@ impl Engine {
         (answer, search.spent)
     }
 
+    /// `command`, read as the expression is.
+    fn command<'a>(&self, command: &'a [u8]) -> Command<'a> {
+        match &self.local {
+            Some((charset, upper)) => {
+                Command::local(command, &self.looks, charset, *upper, self.by_chars)
+            }
+            None => Command::new(command, &self.looks, self.icase),
+        }
+    }
+
     /// Where a match may start: glibc searching by characters starts one
     /// only at a character's first byte, or at a byte that is part of none.
     fn starts(&self, command: &Command<'_>) -> Vec<usize> {
         let mut starts = vec![!self.by_chars; command.len().saturating_add(1)];
         let mut at = 0usize;
-        for item in super::items(command.bytes) {
+        if let Some(text) = &command.local {
+            for &at in &text.starts {
+                if let Some(s) = starts.get_mut(at) {
+                    *s = true;
+                }
+            }
+        }
+        let read = if command.local.is_none() {
+            super::items(&command.bytes)
+        } else {
+            Vec::new()
+        };
+        for item in read {
             if let Some(s) = starts.get_mut(at) {
                 *s = true;
             }
@@ -648,7 +725,7 @@ impl Engine {
         if command.len() > ORACLE_COMMAND_MAX {
             return None;
         }
-        let command = Command::new(command, &self.looks, self.icase);
+        let command = self.command(command);
         let mut oracle = Oracle {
             engine: self,
             command: &command,
@@ -706,7 +783,7 @@ impl Engine {
             // Only in [`Engine::is_match`]'s first look, where a
             // back-reference may match anything from where it is.
             Node::BackRef(_) => Mat::onwards(n),
-            Node::Unit(_) => {
+            Node::Unit(_) | Node::Local(_) => {
                 let mut m = Mat::empty(n);
                 if let Some(unit) = self.unit(id) {
                     for at in 0..n {
@@ -1383,7 +1460,7 @@ impl Search<'_, '_> {
         };
         match e.node(id) {
             Node::Empty => out.push((rest, at, groups)),
-            Node::Unit(_) => {
+            Node::Unit(_) | Node::Local(_) => {
                 let lengths = e.unit(id).map_or(0, |u| u.lengths(self.command, pos));
                 for len in 1..8usize {
                     if lengths & (1 << len) != 0 {
@@ -1555,7 +1632,7 @@ impl Search<'_, '_> {
         let nothing: Rc<[Mask]> = Rc::from([0]);
         match e.node(id) {
             Node::Empty => return Ok(nothing),
-            Node::Unit(_) => return Ok(none),
+            Node::Unit(_) | Node::Local(_) => return Ok(none),
             Node::Look(look) => {
                 return Ok(if e.look(look, self.command, at) {
                     nothing
@@ -1585,7 +1662,7 @@ impl Search<'_, '_> {
         };
         let mut out: Vec<Mask> = Vec::new();
         match e.node(id) {
-            Node::Empty | Node::Unit(_) | Node::Look(_) | Node::BackRef(_) => {}
+            Node::Empty | Node::Unit(_) | Node::Local(_) | Node::Look(_) | Node::BackRef(_) => {}
             Node::Alt(children) => {
                 for &c in children {
                     let found = self.empty(c, at, groups)?;
@@ -2012,7 +2089,7 @@ impl Search<'_, '_> {
         let end = |len: usize| -> Ends { Rc::from([(offset(at.saturating_add(len)), KEEP)]) };
         match e.node(id) {
             Node::Empty => return Ok(end(0)),
-            Node::Unit(_) => {
+            Node::Unit(_) | Node::Local(_) => {
                 let lengths = e.unit(id).map_or(0, |u| u.lengths(self.command, at));
                 let ends: Vec<_> = (1..8usize)
                     .filter(|len| lengths & (1 << len) != 0)
@@ -2041,7 +2118,7 @@ impl Search<'_, '_> {
         // the search holds is bounded by its budget.
         let mut out: Vec<(u16, Groups)> = Vec::new();
         match e.node(id) {
-            Node::Empty | Node::Unit(_) | Node::Look(_) | Node::BackRef(_) => {}
+            Node::Empty | Node::Unit(_) | Node::Local(_) | Node::Look(_) | Node::BackRef(_) => {}
             Node::Group { index, child } => {
                 let index = *index;
                 let found = self.eval(*child, at, groups)?;
@@ -2204,7 +2281,7 @@ fn back_reference(command: &Command<'_>, icase: bool, g: Span, at: usize) -> Opt
         usize::from(u16::try_from(g >> 16).ok()?),
         usize::from(u16::try_from(g & 0xffff).ok()?),
     );
-    let bytes = command.bytes;
+    let bytes = &command.bytes;
     let matched = bytes.get(start..end)?;
     if !icase {
         return bytes
@@ -2273,7 +2350,7 @@ impl Oracle<'_, '_> {
         let e = self.engine;
         match e.node(id) {
             Node::Empty => then(self, at, groups),
-            Node::Unit(_) => {
+            Node::Unit(_) | Node::Local(_) => {
                 let lengths = e.unit(id).map_or(0, |u| u.lengths(self.command, at));
                 (1..8usize).any(|len| {
                     lengths & (1 << len) != 0 && then(self, at.saturating_add(len), groups)
@@ -2293,7 +2370,7 @@ impl Oracle<'_, '_> {
                         usize::from(offset((g >> 16) as usize)),
                         usize::from(offset((g & 0xffff) as usize)),
                     );
-                    let bytes = self.command.bytes;
+                    let bytes = &self.command.bytes;
                     let matched = bytes.get(start..end).unwrap_or_default();
                     (bytes.get(at..).unwrap_or_default().starts_with(matched))
                         .then_some(matched.len())

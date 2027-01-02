@@ -1069,12 +1069,13 @@ fn a_supplement_is_read_only_where_the_real_user_may_read_it() {
     ];
     // What a run says of the supplement, and of `/proc`, which `-e` leaves
     // to it: the lines that name the file. (A host may have mounts the user
-    // cannot `stat`, each a warning of its own; and the device assumed is
+    // cannot `stat`, each a warning and an assumption of its own; and the device assumed is
     // what the last `stat` left, the host's.)
     let said = |out: &Output| -> Vec<String> {
         text(&out.stderr)
             .lines()
             .filter(|l| l.contains(file))
+            .filter(|l| !l.contains("assuming dev=") || l.contains(" for /proc from "))
             .map(|l| match l.split_once("assuming dev=") {
                 Some((head, tail)) => {
                     let rest = tail.split_once(' ').map_or("", |(_, rest)| rest);

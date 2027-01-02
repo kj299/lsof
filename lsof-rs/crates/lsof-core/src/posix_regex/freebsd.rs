@@ -56,6 +56,7 @@ use std::sync::OnceLock;
 
 use super::engine::{Look, Node, UnitSpec};
 use super::freebsd_case::{ALPHA, FB_CASE, LOWER, UPPER};
+use super::local::{self, Charset};
 use super::{class_cost, nested, push_char, Frag, Item, Parser, RegexError, NEST_LIMIT};
 
 /// `NC` in a UTF-8 locale: the characters a list keeps in its bitmap.
@@ -395,6 +396,16 @@ impl Parser {
     /// One character, as `ordinary()` emits it: under `REG_ICASE` a letter
     /// with another case is the list of it (`bothcases()`).
     fn fb_ordinary(&mut self, c: char) -> Result<Frag, RegexError> {
+        if let Some(local) = &self.local {
+            let mut list = List::default();
+            list.add(c);
+            // `ordinary()`: `bothcases()` for a letter with another case.
+            let letter = u8::try_from(u32::from(c))
+                .is_ok_and(|b| local.charset.byte(b).classes & local::ALPHA != 0);
+            let unit = fb_byte_list(&local.charset, &list, false, self.fb.icase && letter);
+            self.charge(1);
+            return Ok(self.local_unit(unit));
+        }
         if self.fb.icase {
             if let Some((_, _, _, flags)) = case_of(c) {
                 if flags & ALPHA != 0 && othercase(c) != c {
@@ -411,8 +422,25 @@ impl Parser {
     /// `may_escape()`: whether a backslash may stand before `c` (not
     /// before a letter, `'` or `` ` ``). A letter is `iswalpha()`'s, general
     /// category L, as `[[:alpha:]]` is ([`fb_class_set`]).
-    fn fb_may_escape(c: char) -> bool {
-        !(c == '\'' || c == '`' || is_letter(c))
+    fn fb_may_escape(&self, c: char) -> bool {
+        !(c == '\'' || c == '`' || self.fb_letter(c))
+    }
+
+    /// `iswalpha()`.
+    fn fb_letter(&self, c: char) -> bool {
+        match &self.local {
+            Some(local) => u8::try_from(u32::from(c))
+                .is_ok_and(|b| local.charset.byte(b).classes & local::ALPHA != 0),
+            None => is_letter(c),
+        }
+    }
+
+    /// Whether `c` may be in a class's name.
+    fn fb_alphabetic(&self, c: char) -> bool {
+        match &self.local {
+            Some(_) => self.fb_letter(c),
+            None => c.is_alphabetic(),
+        }
     }
 
     /// `p_ere_exp()`: one atom of an extended expression and the
@@ -447,7 +475,7 @@ impl Parser {
             Some(b'*' | b'+' | b'?' | b'{') => return Err(RegexError::BadRepeat),
             Some(b'.') => {
                 self.charge(2);
-                self.unit(".".to_string())
+                self.any()
             }
             Some(b'[') => self.fb_bracket()?,
             Some(b'\\') => {
@@ -457,7 +485,7 @@ impl Parser {
                 match self.fb_wgetnext()? {
                     '<' => self.fb_look(r"\b{start}", Look::Word(r"\b{start}")),
                     '>' => self.fb_look(r"\b{end}", Look::Word(r"\b{end}")),
-                    c if Self::fb_may_escape(c) => self.fb_ordinary(c)?,
+                    c if self.fb_may_escape(c) => self.fb_ordinary(c)?,
                     _ => return Err(RegexError::Escape),
                 }
             }
@@ -554,7 +582,7 @@ impl Parser {
         let frag = match (escaped, c) {
             (false, Some(b'.')) => {
                 self.charge(2);
-                Some(self.unit(".".to_string()))
+                Some(self.any())
             }
             (false, Some(b'[')) => Some(self.fb_bracket()?),
             (true, Some(b'<')) => Some(self.fb_look(r"\b{start}", Look::Word(r"\b{start}"))),
@@ -585,7 +613,7 @@ impl Parser {
             _ => {
                 self.pos = self.pos.saturating_sub(1);
                 let ch = self.fb_wgetnext()?;
-                if escaped && !Self::fb_may_escape(ch) {
+                if escaped && !self.fb_may_escape(ch) {
                     return Err(RegexError::Escape);
                 }
                 Some(self.fb_ordinary(ch)?)
@@ -727,6 +755,10 @@ impl Parser {
         if !self.fb_eat(b']') {
             return Err(RegexError::Bracket);
         }
+        if let Some(local) = &self.local {
+            let unit = fb_byte_list(&local.charset, &list, negated, self.fb.icase);
+            return Ok(self.local_unit(unit));
+        }
         if self.fb.icase {
             return self.fb_case_list(&list, negated);
         }
@@ -753,7 +785,7 @@ impl Parser {
                 let start = self.pos;
                 while self
                     .at(self.pos)
-                    .is_some_and(|i| matches!(i, Item::Char(c) if c.is_alphabetic()))
+                    .is_some_and(|i| matches!(i, Item::Char(c) if self.fb_alphabetic(c)))
                 {
                     self.pos = self.pos.saturating_add(1);
                 }
@@ -761,12 +793,14 @@ impl Parser {
                     .iter()
                     .filter_map(|i| match i {
                         Item::Char(c) => Some(*c),
-                        Item::Byte(_) => None,
+                        Item::Byte(_) | Item::Wide(_) => None,
                     })
                     .collect();
                 if name.len() >= 15 {
                     return Err(RegexError::CharClass);
                 }
+                let bit = local::class_bit(name.as_bytes(), false).ok_or(RegexError::CharClass)?;
+                list.bits |= bit;
                 let set = fb_class_set(name.as_bytes()).ok_or(RegexError::CharClass)?;
                 self.charge(class_cost(name.as_bytes()));
                 if !list.classes.contains(&set) {
@@ -818,11 +852,13 @@ impl Parser {
                     }
                     // `CHaddrange()` adds what is below `NC` one by one, and
                     // the rest only where it is more than one character.
-                    let finish = if u32::from(start) < NC && u32::from(finish) == NC {
-                        '\u{7f}'
-                    } else {
-                        finish
-                    };
+                    let finish =
+                        if self.local.is_none() && u32::from(start) < NC && u32::from(finish) == NC
+                        {
+                            '\u{7f}'
+                        } else {
+                            finish
+                        };
                     if start == finish {
                         list.add(start);
                     } else {
@@ -864,7 +900,7 @@ impl Parser {
             .iter()
             .map(|i| match i {
                 Item::Char(c) => Some(*c),
-                Item::Byte(_) => None,
+                Item::Byte(_) | Item::Wide(_) => None,
             })
             .collect();
         if let Some(text) = &text {
@@ -1114,6 +1150,29 @@ impl Parser {
 struct List {
     ranges: Vec<(char, char)>,
     classes: Vec<&'static str>,
+    /// The same classes, as `local.rs` has them.
+    bits: u32,
+}
+
+/// A list under a single-byte charset, where `NC` is 256 and all of it is
+/// the bitmap: `CHadd()` of each character, and under `REG_ICASE` of its
+/// `towlower()` and `towupper()`.
+fn fb_byte_list(charset: &Charset, list: &List, negated: bool, icase: bool) -> local::Unit {
+    let mut out = local::List::default();
+    for b in 0..=u8::MAX {
+        let c = char::from(b);
+        let info = charset.byte(b);
+        if info.classes & list.bits == 0 && !list.ranges.iter().any(|&(lo, hi)| lo <= c && c <= hi)
+        {
+            continue;
+        }
+        out.byte(b);
+        if icase {
+            out.byte(info.lower);
+            out.byte(info.upper);
+        }
+    }
+    out.done(charset, negated)
 }
 
 impl List {

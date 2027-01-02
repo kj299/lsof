@@ -128,6 +128,97 @@ fn a_latin_1_locale_is_written_its_own_bytes() {
     );
 }
 
+/// A shell that names itself `name` (printf's), says so, and waits for its
+/// stdin to close. (Not a copy of sleep(1) under the name: where the
+/// coreutils are one program for all, that ends at once under a name it does
+/// not know.)
+fn named(name: &str, comm: &[u8]) -> std::process::Child {
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(format!("printf '{name}' > /proc/$$/comm; echo; read x"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the process");
+    let mut line = [0u8; 1];
+    let mut said = child.stdout.take().expect("piped");
+    std::io::Read::read_exact(&mut said, &mut line).expect("it named itself");
+    let got = std::fs::read(format!("/proc/{}/comm", child.id())).expect("it waits");
+    assert_eq!(got, comm);
+    child
+}
+
+/// Whether `-c regex` finds the process in the locale.
+fn found(pid: &str, locale: &str, regex: &[u8]) -> bool {
+    let out = Command::new(env!("CARGO_BIN_EXE_lsof"))
+        .env_remove("LOCPATH")
+        .env("LC_ALL", locale)
+        .args(["-w", "-t", "-a", "-p", pid, "-c"])
+        .arg(OsStr::from_bytes(regex))
+        .output()
+        .expect("run lsof");
+    String::from_utf8(out.stdout).expect("a PID").trim() == pid
+}
+
+/// Beside a word operator glibc takes a byte that is no character for the
+/// character of its number, also under UTF-8: 0xff is a letter (DIVERGENCES
+/// 38). Every answer here is the C's.
+#[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
+#[cfg(target_env = "gnu")]
+fn a_word_operator_beside_a_stray_byte_is_the_c_librarys() {
+    let mut child = named(r"x\377name", b"x\xffname\n");
+    let pid = child.id().to_string();
+    let got = [r"/\bname/", r"/\Bname/", r"/\<name/"].map(|regex| {
+        (
+            found(&pid, "C.UTF-8", regex.as_bytes()),
+            found(&pid, "C", regex.as_bytes()),
+        )
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(got, [(false, true), (true, false), (false, true)]);
+}
+
+/// `-c /regex/` reads the expression and the command in the locale, as the
+/// C's `regcomp()` and `regexec()` do (DIVERGENCES 38). Every answer here is
+/// the C's.
+#[test]
+#[cfg_attr(miri, ignore = "miri cannot spawn a process")]
+fn a_command_regex_is_read_in_the_environments_locale() {
+    let mut child = named(r"caf\303\251", "caf\u{e9}\n".as_bytes());
+    let pid = child.id().to_string();
+    let found = |locale: &str, regex: &[u8]| found(&pid, locale, regex);
+    let got: Vec<(bool, bool, bool)> = [
+        (r"/^caf.$/", false, true),
+        (r"/^caf..$/", true, false),
+        (r"/^[[:alpha:]]+$/", false, true),
+        (r"/^CAF\u{c9}$/i", false, true),
+        (r"/^caf\u{e9}$/", true, true),
+        (r"/[^[:alnum:]]$/", true, false),
+        (r"/\b$/b", false, true),
+    ]
+    .iter()
+    .map(|&(regex, c, utf8)| {
+        let regex = regex
+            .replace(r"\u{c9}", "\u{c9}")
+            .replace(r"\u{e9}", "\u{e9}");
+        let asked = regex.as_bytes();
+        (
+            found("C", asked) == c,
+            found("no_SUCH.locale", asked) == c,
+            found("C.UTF-8", asked) == utf8,
+        )
+    })
+    .collect();
+    // One byte of the two, which is a character in "C" alone.
+    let half = (found("C", b"/\xc3/"), found("C.UTF-8", b"/\xc3/"));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(got.iter().all(|g| *g == (true, true, true)), "{got:?}");
+    assert_eq!(half, (true, true));
+}
+
 /// JSON is UTF-8 whatever the locale: a byte that is no character is U+FFFD
 /// (DIVERGENCES 93), and nothing depends on `LC_ALL`.
 #[test]

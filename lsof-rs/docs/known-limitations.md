@@ -337,9 +337,11 @@ meet. Each number is a row there, with the measurement behind it.
     difference (`/((a{1,255}){1,255}){1,255}/` takes the C 6.3 s and 1.2 GB
     a process, lsof-rs 0.3 s and 20 MB), and lsof-rs's bound on the lists
     `i` writes out (20,000 `[[:upper:]]` under `i` are `out of memory`);
-    and the locale: lsof-rs reads expressions and commands as UTF-8
-    whatever `LC_CTYPE` says (only what is escaped follows it, 187), where the C under `LC_ALL=C` reads bytes
-    (`/caf.$/` lists `café` in lsof-rs alone).
+    a word operator followed at once by another or by `$` (`/\>$/`), which
+    FreeBSD's matcher does not pass and lsof-rs does; and the charsets other
+    than UTF-8 whose characters may take more bytes than one (eucJP, GB18030,
+    Big5 and the like), which are read as UTF-8. Every other locale is
+    followed since 2027-01-01.
   - **The bounded calls' helper** (144) keeps `/dev/null` on descriptor 2,
     where the C's child has none: on a run that names a path, a listing that
     holds the helper has that one row more (`lsof /dev/null`). lsof opens
