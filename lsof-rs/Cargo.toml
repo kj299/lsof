@@ -42,7 +42,11 @@ rust-version = "1.82"
 [profile.release]
 lto = true
 strip = true
-opt-level = "z"
+# For speed, not size. Measured on Linux 2027-01-02 with 400 extra processes: a
+# whole-host listing takes 1.09 times as long as the C's (fastest of 25 runs)
+# where "z" takes 1.25, over or near the resource gate's 1.40 on a noisy
+# machine; the binary is 2.5 MB where it was 2.0. 2 measures the same as 3.
+opt-level = 3
 # An overflow panics instead of wrapping (maintainer's decision, 2026-10-09).
 # Arithmetic on values other processes or the kernel supply is checked first
 # (peb.rs, peb_walk.rs, sizes.rs, handles.rs and etw.rs on Windows; net.rs's
