@@ -66,9 +66,10 @@ impl Calls {
 
     /// A `putc()` for each byte of `s` (`safestrprt()`'s printable bytes).
     pub fn each_byte(&mut self, s: &[u8]) {
-        for &b in s {
-            self.putc(b);
-        }
+        let start = self.text.len();
+        self.text.extend_from_slice(s);
+        self.ends
+            .extend((1..=s.len()).map(|n| start.saturating_add(n)));
     }
 
     /// Text already in printed form, cut as `safestrprt()` printed it: a
@@ -99,22 +100,40 @@ impl Calls {
         &self.text
     }
 
-    /// Each piece written to `w` with one `write_all()`, then none held.
+    /// Each piece written to `w`, then none held. They are handed over a
+    /// batch at a time, a slice a piece (`write_vectored()`), so that
+    /// lsof-cli's stdout takes its lock once a batch and still sees each
+    /// call; a sink that knows nothing of slices is given one piece a
+    /// `write()`.
     pub fn write_to(&mut self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
-        let mut at = 0usize;
-        let mut result = Ok(());
-        for &end in &self.ends {
-            if let Some(piece) = self.text.get(at..end) {
-                if let Err(e) = w.write_all(piece) {
-                    result = Err(e);
-                    break;
-                }
-            }
-            at = end;
-        }
+        let result = self.write_pieces(w);
         self.text.clear();
         self.ends.clear();
         result
+    }
+
+    fn write_pieces(&self, w: &mut dyn std::io::Write) -> std::io::Result<()> {
+        use std::io::{ErrorKind, IoSlice};
+        /// How many pieces a batch has: a row of the table is about this.
+        const BATCH: usize = 128;
+        let mut at = 0usize;
+        for ends in self.ends.chunks(BATCH) {
+            let mut slices = [IoSlice::new(&[]); BATCH];
+            for (slice, &end) in slices.iter_mut().zip(ends) {
+                *slice = IoSlice::new(self.text.get(at..end).unwrap_or_default());
+                at = end;
+            }
+            let mut left = slices.get_mut(..ends.len()).unwrap_or_default();
+            while !left.is_empty() {
+                match w.write_vectored(left) {
+                    Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                    Ok(n) => IoSlice::advance_slices(&mut left, n),
+                    Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(())
     }
 }
 

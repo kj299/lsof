@@ -1,0 +1,73 @@
+# The mutants of the faster listing (2027-01-02): plain text goes a short way
+# past the escaper's walk, and a row's calls are written a batch at a time.
+#
+#   python3 ../porting-kit/harnesses/port-mutation/mutate_port.py --first-kill mutants/listing-speed.toml
+
+[run]
+dir = ".."
+
+[[run.gate]]
+name = "unit"
+cmd = ["cargo", "test", "-p", "lsof-core", "-p", "lsof-cli", "--lib"]
+timeout = 900
+
+[[mutant]]
+name = "plain-takes-a-space"
+rule = "a space in COMMAND is `\\x20`, so text with one does not go the short way"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''(c != b' ' || space)'''
+new = '''(c != b' ' || space || c == b' ')'''
+
+[[mutant]]
+name = "plain-takes-a-backslash"
+rule = "a backslash is escaped on Unix, so text with one does not go the short way"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''(c != b'\\' || !backslash))'''
+new = '''(c != b'\\' || !backslash || c == b'\\'))'''
+
+[[mutant]]
+name = "plain-takes-del"
+rule = "DEL is escaped: the short way ends at `~`"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''matches!(c, b' '..=b'~')'''
+new = '''matches!(c, b' '..=b'\x7f')'''
+
+[[mutant]]
+name = "plain-command-not-cut"
+rule = "a plain COMMAND is cut to the column's width"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''let cut = b.get(..width).unwrap_or(b);'''
+new = '''let cut = b;'''
+
+[[mutant]]
+name = "plain-name-one-call"
+rule = "a plain name is a putc() a byte, not one call (36)"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/escape.rs"
+old = '''            out.each_byte(b);
+            return;'''
+new = '''            out.call(b);
+            return;'''
+
+[[mutant]]
+name = "batch-written-as-one-call"
+rule = "a batch of calls is each of them, so a failed write loses only its own call's rest (36)"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/stdio.rs"
+old = '''        for call in calls {
+            self.printf(call);
+        }'''
+new = '''        let joined: Vec<u8> = calls.iter().flat_map(|c| c.iter().copied()).collect();
+        self.printf(&joined);'''
+
+[[mutant]]
+name = "short-write-taken-for-the-batch"
+rule = "what a sink did not take of a batch is written again"
+[[mutant.edit]]
+file = "crates/lsof-core/src/render/mod.rs"
+old = '''Ok(n) => IoSlice::advance_slices(&mut left, n),'''
+new = '''Ok(_) => break,'''

@@ -40,21 +40,8 @@ use crate::selection::{TcpInfoFlags, DEFAULT_COMMAND_WIDTH};
 /// AF_UNIX rows need no special case here even though the C has one: its
 /// `print_unix()` honours only the state, and a unix row never carries queues,
 /// so selecting them yields nothing on its own.
-fn tcp_suffix(f: &OpenFile, show: TcpInfoFlags) -> String {
-    let Some(parts) = tcp_parts(f, show) else {
-        return String::new();
-    };
-    // The separator, then the group if there turned out to be one.
-    let mut out = String::from(" ");
-    if !parts.is_empty() {
-        out.push('(');
-        out.push_str(&parts.join(" "));
-        out.push(')');
-    }
-    out
-}
-
-/// [`tcp_suffix`] as the C's `print_tcptpi()` prints it, a call at a time:
+///
+/// A call at a time, as `print_tcptpi()` prints it:
 /// `printname()`'s `putchar(' ')`, then for each fact a `putchar('(')` (the
 /// first) or `putchar(' ')` and one `fputs()` or `printf()`, then
 /// `putchar(')')`.
@@ -72,7 +59,7 @@ fn tcp_suffix_calls(f: &OpenFile, show: TcpInfoFlags, out: &mut Calls) {
     }
 }
 
-/// The facts [`tcp_suffix`] prints, in order; `None` where the row gets no
+/// The facts [`tcp_suffix_calls`] prints, in order; `None` where the row gets no
 /// separator either.
 fn tcp_parts(f: &OpenFile, show: TcpInfoFlags) -> Option<Vec<String>> {
     if !show.any() {
@@ -672,26 +659,19 @@ pub fn render_naming(
         (None, None) => String::new(),
     };
     let row_for = |p: &Process, f: &OpenFile, user: String| -> Vec<String> {
-        // Escaped and cut the way the C's safestrprtn() does it:
-        // whitespace-free, pure ASCII, and a cut that never leaves half an
-        // escape at the end of the cell. `cmd_cut` is the column width from
-        // pass one, not the `+c` number.
-        let cmd = esc.command_bytes_truncated(p.command_bytes(), cmd_cut);
-        let mut r = vec![cmd, p.pid.to_string()];
+        // COMMAND, TASKCMD and NAME are left empty: no cell of theirs sizes
+        // a column (the first two are as wide as pass one made them, and
+        // NAME is not padded), and `emit_row` prints each from its bytes
+        // ([`Cell`]).
+        let mut r = Vec::with_capacity(cols.len());
+        r.extend([String::new(), p.pid.to_string()]);
         // The process's own row leaves both cells blank; only a task fills
-        // them. TASKCMD is a command name, so it is escaped and cut the
-        // same way COMMAND is — but at `task_cut`, its own column width.
+        // them.
         if show_tasks {
             r.push(p.tid.map(|t| t.to_string()).unwrap_or_default());
         }
         if show_task_cmd {
-            // Its bytes, as COMMAND's: a thread name that is not UTF-8 is cut
-            // and escaped byte by byte, as the C prints it, not the U+FFFD
-            // it was read as (DIVERGENCES 93).
-            r.push(match p.task_command_bytes() {
-                Some(c) => esc.command_bytes_truncated(c, task_cut),
-                None => String::new(),
-            });
+            r.push(String::new());
         }
         if show_ppid {
             r.push(p.ppid.map(|v| v.to_string()).unwrap_or_default());
@@ -738,15 +718,7 @@ pub fn render_naming(
             r.push(f.links.map(|n| format!(" {n}")).unwrap_or_default());
         }
         r.push(f.node.clone().unwrap_or_default());
-        // `-T q/w` extended TCP info renders as a NAME suffix in the table
-        // only; machine formats carry it structured (`-F` T tokens, JSON keys).
-        // The suffix is generated here, so only the name itself is escaped.
-        let mut name = f.printed_name(&esc).into_owned();
-        // The `-T` annotation is a *table* decoration: `-F` reports the same
-        // facts as `TST=`/`TQR=`/`TQS=` tokens and JSON as its `tcp_info` object, so it
-        // is appended here rather than stored in the name.
-        name.push_str(&tcp_suffix(f, tcp_show));
-        r.push(name);
+        r.push(String::new());
         r
     };
 

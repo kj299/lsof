@@ -526,8 +526,8 @@ name = "command-column-from-lossy-text"
 rule = "COMMAND prints a command's bytes (92)"
 [[mutant.edit]]
 file = "crates/lsof-core/src/render/table.rs"
-old = '''        let cmd = esc.command_bytes_truncated(p.command_bytes(), cmd_cut);'''
-new = '''        let cmd = esc.command_bytes_truncated(p.command.as_bytes(), cmd_cut);'''
+old = '''                _ if i == 0 => Cell::Command(p.command_bytes()),'''
+new = '''                _ if i == 0 => Cell::Command(p.command.as_bytes()),'''
 
 [[mutant]]
 name = "user-column-from-lossy-text"

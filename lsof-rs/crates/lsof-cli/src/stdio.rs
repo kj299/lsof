@@ -296,6 +296,11 @@ impl<W: Write> Stdio<W> {
             Stage(usize),
             One(Option<u8>),
         }
+        // Room for it all: `Mode::Direct` alone, as nearly every call is.
+        if self.ptr < self.end && data.len() <= self.end - self.ptr {
+            self.copy_in(data);
+            return;
+        }
         let mut stage = [0u8; STAGE];
         // `__printf_buffer_to_file_switch()`.
         let switch = |s: &Self| {
@@ -371,6 +376,13 @@ impl<W: Write> Write for Stdio<W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.printf(data);
         Ok(data.len())
+    }
+    /// One `printf()` a slice.
+    fn write_vectored(&mut self, calls: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        for call in calls {
+            self.printf(call);
+        }
+        Ok(calls.iter().map(|c| c.len()).sum())
     }
     fn flush(&mut self) -> io::Result<()> {
         self.flush_now();
@@ -471,6 +483,13 @@ impl Write for Stdout {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         with(|s| s.printf(data));
         Ok(data.len())
+    }
+    /// One `printf()` a slice, the lock taken once for them all
+    /// (`lsof_core`'s `Calls::write_to()`).
+    fn write_vectored(&mut self, calls: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        let mut n = Ok(0);
+        with(|s| n = s.write_vectored(calls));
+        n
     }
     /// `fflush(stdout)`.
     fn flush(&mut self) -> io::Result<()> {
@@ -587,6 +606,39 @@ mod tests {
 
     fn fail_first(n: usize) -> Option<io::ErrorKind> {
         (n == 0).then_some(io::ErrorKind::WouldBlock)
+    }
+
+    /// A batch of calls is those calls: the same writes, and the same bytes
+    /// lost where one fails, whatever the buffer's size and wherever in the
+    /// batch it fills.
+    #[test]
+    fn a_batch_of_calls_is_each_of_them() {
+        let text: Vec<u8> = (0..400u16)
+            .map(|i| b"ab\ncdefg"[usize::from(i % 8)])
+            .collect();
+        for line in [false, true] {
+            for cap in [16, 64, 128, 200] {
+                for size in [1, 3, 16, 17, 150] {
+                    for failing in 0..4 {
+                        let fail =
+                            move |n: usize| (n == failing).then_some(io::ErrorKind::WouldBlock);
+                        let mut each = Stdio::new(log(fail), cap, line);
+                        let mut batch = Stdio::new(log(fail), cap, line);
+                        for piece in text.chunks(size) {
+                            each.printf(piece);
+                        }
+                        let slices: Vec<_> = text.chunks(size).map(io::IoSlice::new).collect();
+                        assert_eq!(batch.write_vectored(&slices).ok(), Some(text.len()));
+                        each.flush_now();
+                        batch.flush_now();
+                        assert_eq!(
+                            batch.raw.writes, each.raw.writes,
+                            "{line} {cap} {size} {failing}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// One write a full buffer: 4351 bytes in `printf()`s of 100 are 4096

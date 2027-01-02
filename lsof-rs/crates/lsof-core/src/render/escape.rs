@@ -188,6 +188,9 @@ impl Escaper {
 
     /// How many bytes [`Escaper::command_bytes`] prints.
     pub fn command_width(&self, b: &[u8]) -> usize {
+        if is_plain(b, Mode::Command, self.backslash) {
+            return b.len();
+        }
         let mut width = 0usize;
         walk(b, ctype(), Mode::Command, self.backslash, |unit| {
             width += unit.width();
@@ -257,6 +260,10 @@ impl Escaper {
 
     /// [`Escaper::bytes`] into `out`, a call at a time.
     pub fn bytes_calls(&self, b: &[u8], out: &mut crate::render::Calls) {
+        if is_plain(b, Mode::Text, self.backslash) {
+            out.each_byte(b);
+            return;
+        }
         walk(b, ctype(), Mode::Text, self.backslash, |unit| {
             unit.call(out);
             true
@@ -272,6 +279,11 @@ impl Escaper {
         width: usize,
         out: &mut crate::render::Calls,
     ) -> usize {
+        if is_plain(b, Mode::Command, self.backslash) {
+            let cut = b.get(..width).unwrap_or(b);
+            out.each_byte(cut);
+            return cut.len();
+        }
         self.command_cut(b, width, |unit| unit.call(out))
     }
 
@@ -348,6 +360,15 @@ impl Unit<'_> {
     }
 }
 
+/// Whether [`walk`] would hand every byte of `b` over raw and by itself, with
+/// no locale to ask: printable ASCII that `mode` does not escape, which
+/// almost every name and command is. One pass and no call a byte.
+fn is_plain(b: &[u8], mode: Mode, backslash: bool) -> bool {
+    let space = mode == Mode::Text;
+    b.iter()
+        .all(|&c| matches!(c, b' '..=b'~') && (c != b' ' || space) && (c != b'\\' || !backslash))
+}
+
 /// `b` a step at a time as the C's two printers take it, each handed to
 /// `each`, which ends the walk with `false`. ASCII is every locale's alike,
 /// so `ctype` is asked of a byte past it alone; an answer of no bytes, or of
@@ -388,6 +409,9 @@ fn walk<'a>(
 }
 
 fn printed_by<'a>(b: &'a [u8], ctype: &dyn Ctype, mode: Mode, backslash: bool) -> Cow<'a, str> {
+    if is_plain(b, mode, backslash) {
+        return crate::carried::carry(b);
+    }
     let mut escaped = false;
     walk(b, ctype, mode, backslash, |unit| {
         escaped = matches!(unit, Unit::Escaped(_));
@@ -493,6 +517,66 @@ mod tests {
             pieces(|c| c.printed("x\\n^Ay\\x7f^a")),
             ["x", "\\n", "^A", "y", "\\x7f", "^", "a"]
         );
+    }
+
+    /// The pieces reach a sink in order and whole whatever it takes of them:
+    /// more of them than one batch has, and a sink that takes a few bytes at
+    /// a time.
+    #[test]
+    fn every_piece_is_written_whatever_the_sink_takes() {
+        struct Few(Vec<u8>, usize);
+        impl std::io::Write for Few {
+            fn write(&mut self, d: &[u8]) -> std::io::Result<usize> {
+                let n = d.len().min(self.1);
+                self.0.extend_from_slice(&d[..n]);
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let name = "/a/path/of/letters".repeat(20);
+        let mut want = String::new();
+        let mut calls = crate::render::Calls::new();
+        for n in 0..5 {
+            U.text_calls(&name, &mut calls);
+            calls.call(format!("call {n}"));
+            want.push_str(&format!("{name}call {n}"));
+        }
+        assert_eq!(calls.bytes(), want.as_bytes());
+        let mut few = Few(Vec::new(), 3);
+        calls.write_to(&mut few).unwrap();
+        assert_eq!(few.0, want.as_bytes());
+        // None is held once written, nor after a sink that takes none.
+        assert!(calls.bytes().is_empty());
+        calls.putc(b'x');
+        assert!(calls.write_to(&mut Few(Vec::new(), 0)).is_err());
+        assert!(calls.bytes().is_empty());
+    }
+
+    /// [`is_plain`]'s short way gives what the walk gives: each ASCII byte
+    /// by itself, and among plain ones, in every mode and both styles.
+    #[test]
+    fn plain_bytes_are_those_the_walk_passes_raw() {
+        for mode in [Mode::Text, Mode::TextSpaced, Mode::Command] {
+            for backslash in [true, false] {
+                for c in 0..=0xffu8 {
+                    for b in [vec![c], vec![b'a', c, b'z']] {
+                        let mut raw = 0usize;
+                        walk(&b, &Utf8, mode, backslash, |u| {
+                            raw += usize::from(matches!(u, Unit::Raw([_])));
+                            true
+                        });
+                        assert_eq!(
+                            is_plain(&b, mode, backslash),
+                            raw == b.len(),
+                            "{c:#x} {mode:?} {backslash}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(is_plain(b"", Mode::Text, true));
     }
 
     const U: Escaper = Escaper::UNIX;
