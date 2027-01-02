@@ -11,6 +11,24 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.1.0] — 2027-01-02
+
+A faster listing, and `-c /regex/` read in your locale, as the C reads it. No
+option is added or removed, and the keys of `-F` and JSON output are those of
+3.0.0.
+
+**Before you upgrade, on Linux and FreeBSD:**
+- **`-c /regex/` follows the locale.** Under `LC_ALL=C`, or with no locale set
+  (often so in `cron` jobs and services), a letter past ASCII counts as its
+  separate bytes: `lsof -c '/^caf.$/'` no longer finds `café` there. Set a
+  UTF-8 locale, such as `LC_ALL=C.UTF-8`, to match by letters. Expressions and
+  commands in plain ASCII are not affected, nor is Windows.
+
+**New:** on Linux, listing a whole system with 400 extra processes takes 1.1
+to 1.2 times as long as the C lsof, where 3.0.0 took about 1.6. The program is
+larger for it: about 0.5 MB on Linux, and a third more to download on Windows,
+where the speed was not measured.
+
 ### Changed — a large listing is faster (2027-01-02)
 
 - Listing a whole host with 400 extra processes takes 1.1 to 1.2 times as long
@@ -3229,7 +3247,8 @@ Foundation; see `../COPYING`). No source is shared with the C tree;
 behavior and CLI surface are compatible where the concepts map onto
 Windows.
 
-[Unreleased]: https://github.com/kj299/lsof/compare/lsof-rs-v3.0.0...HEAD
+[Unreleased]: https://github.com/kj299/lsof/compare/lsof-rs-v3.1.0...HEAD
+[3.1.0]: https://github.com/kj299/lsof/compare/lsof-rs-v3.0.0...lsof-rs-v3.1.0
 [3.0.0]: https://github.com/kj299/lsof/compare/lsof-rs-v2.0.0...lsof-rs-v3.0.0
 [2.0.0]: https://github.com/kj299/lsof/compare/winlsof-v1.0.1...lsof-rs-v2.0.0
 [1.0.1]: https://github.com/kj299/lsof/compare/winlsof-v1.0.0...winlsof-v1.0.1
