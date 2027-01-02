@@ -1321,7 +1321,7 @@ share one address space, so reading `maps` once per process would remove much of
 it; that is open work.
 
 Memory never passed twice the start-up peak except under `+d` with 64,000
-entries, so for the other rows the gate bounds the amount, not a rate. Not
+entries and, barely, `-p` with 320,000 ids (2027-01-02: 36 MiB against 17), so for the other rows the gate bounds the amount, not a rate. Not
 scaled: the number of processes on the host (`resource_gate.py` compares both
 at 400), mounts, and anything on Windows or FreeBSD.
 

@@ -73,7 +73,7 @@ AXES = {
     "tasks": ((500, 1000, 2000), "-a -K -p {pid}", 2.0, 1.0),
     "pipes": ((1000, 4000, 16000), "+E -p {pid}", 1.0, 1.0),
     "names": ((4000, 8000, 16000), "-- {list}", 1.0, 1.0),
-    "pids": ((10000, 40000, 160000), "{list}", 1.0, 1.0),
+    "pids": ((20000, 80000, 320000), "{list}", 1.0, 1.0),
     "dir": ((8000, 32000, 128000), "+d {dir}", 1.0, 1.0),
 }
 
@@ -130,6 +130,10 @@ def swap(axis, n, work, out):
         with open(last, "w") as f:
             f.write(str(p.pid))
     with open(out, "w") as f:
+        # A command line may be as long as a quarter of the stack limit, and
+        # 6 MiB at most: 320,000 ids are 2.5 MiB, past the usual 2.
+        if axis == "pids":
+            f.write("ulimit -s 32768 || exit 3\n")
         # -w: no warnings; exit 1 is "something named was not found".
         f.write(f'"$LSOF" -w {args}\n[ $? -le 1 ]\n')
 
