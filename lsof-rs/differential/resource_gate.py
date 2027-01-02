@@ -46,7 +46,17 @@ and caught it every single time. The ratios
 are taken against the C oracle measured in the SAME interleaved sweep, so a
 slow machine moves both sides.
 
-Ceilings are ratios of rust/C medians, and the defaults are measurement plus
+**4. The wall ratio is the median of each pair's ratio, not the ratio of the
+medians.** A machine may switch between a fast and a slow state (1.6x apart
+where this was measured, 2027-01-02). The two sides' medians can then fall in
+different states: a build at 1.27x read 1.59x. More runs do not cure it. With
+150 real timings a side and that switching laid over them by chance, the ratio
+of medians was wrong about 1 time in 4 on a machine slow half the time, at 7
+runs and at 21 alike; the fastest run of each side was wrong as often on one
+slow nine times in ten. The two runs of a pair are next to each other, so a
+state mostly holds for both: 15 pairs were wrong at most 3 times in 100.
+
+Ceilings are ratios of rust/C, and the defaults are measurement plus
 headroom rather than aspiration — see CEILINGS.
 
 Usage:
@@ -184,7 +194,7 @@ STATE_WALL, STATE_RSS = 4.00, 3.50
 FD_ITEMS, FD_WORDS = 65000, 7
 FD_WALL, FD_RSS = 4.00, 3.50
 
-# Ratio ceilings, rust/C medians. Each is a measurement plus headroom, and the
+# Ratio ceilings, rust/C. Each is a measurement plus headroom, and the
 # comment IS the measurement, so a later reader can tell a number that was taken
 # from one that was hoped for.
 #
@@ -531,16 +541,19 @@ def kill_load(pids):
 
 
 def sweep(meter, oracle, rust, repeats, warmup=2):
-    """Interleaved A/B over every case: a machine that drifts moves both sides."""
+    """Interleaved A/B over every case: a machine that drifts moves both sides.
+    Run `i` of one side is next to run `i` of the other, and each goes first
+    every other time, so that neither always follows the other."""
     acc = {name: {"C": {"w": [], "r": []}, "rust": {"w": [], "r": []}}
            for name in CASES}
     for _ in range(warmup):
         for args in CASES.values():
             measure_once(meter, [oracle] + args)
             measure_once(meter, [rust] + args)
-    for _ in range(repeats):
+    sides = (("C", oracle), ("rust", rust))
+    for i in range(repeats):
         for name, args in CASES.items():
-            for side, binary in (("C", oracle), ("rust", rust)):
+            for side, binary in sides if i % 2 == 0 else sides[::-1]:
                 w, r, st = measure_once(meter, [binary] + args)
                 if st not in (0, 1):
                     raise GateError(
@@ -551,6 +564,12 @@ def sweep(meter, oracle, rust, repeats, warmup=2):
     return acc
 
 
+def paired_ratio(c, rust):
+    """The median of `rust[i] / c[i]`, or None where the C took no time."""
+    ratios = [r / o for o, r in zip(c, rust, strict=True) if o]
+    return statistics.median(ratios) if ratios else None
+
+
 def verdicts(acc, ceilings):
     out = []
     for name, sides in acc.items():
@@ -559,7 +578,8 @@ def verdicts(acc, ceilings):
         cr = statistics.median(sides["C"]["r"])
         rr = statistics.median(sides["rust"]["r"])
         ceil = ceilings[name]
-        wall_ratio = rw / cw if cw else None
+        # Not `rw / cw`: see the module's point 4.
+        wall_ratio = paired_ratio(sides["C"]["w"], sides["rust"]["w"])
         rss_ratio = rr / cr if cr else None
         row = {
             "case": name,
@@ -630,7 +650,8 @@ def run(oracle, rust, procs, fds, repeats, as_json, warn, ceilings=None,
                    f"RSS C={r['c_rss_mb']:6.2f}M rust={r['rust_rss_mb']:6.2f}M "
                    f"{r['rss_ratio']:.2f}x/{r['rss_ceiling']:.2f}x")
         report(f"\n{len(rows)} case(s) at {procs} synthetic processes: "
-               f"{len(bad)} over ceiling")
+               f"{len(bad)} over ceiling (times are medians; a wall ratio is "
+               f"the median of its pairs' ratios)")
         for r in bad:
             if not r["rss_ok"]:
                 report(f"  {r['case']}: peak RSS {r['rss_ratio']:.2f}x the C, "
@@ -734,6 +755,21 @@ def _self_test():
         check("1.2x wall against a 1.1x ceiling is OVER — the wall half can fail too",
               not rows["-i"]["wall_ok"] and rows["-i"]["rss_ok"])
 
+        # A machine that turns slow (1.6x) halfway through a pair, so that one
+        # side has four slow runs of seven and the other three: the medians
+        # are in different states, the pairs are not.
+        def switching(ratio, c_slow, rust_slow):
+            c = [10.0 * (1.6 if i in c_slow else 1) for i in range(7)]
+            rust = [10.0 * ratio * (1.6 if i in rust_slow else 1) for i in range(7)]
+            rss = [1048576] * 7
+            return {"whole-host": {"C": {"w": c, "r": rss}, "rust": {"w": rust, "r": rss}}}
+        row = verdicts(switching(1.2, {4, 5, 6}, {3, 4, 5, 6}), CEILINGS)[0]
+        check("1.2x is not read as over when the machine changes speed",
+              row["wall_ok"] and row["rust_wall_ms"] / row["c_wall_ms"] > 1.9)
+        row = verdicts(switching(1.6, {0, 1, 2, 3}, {0, 1, 2}), CEILINGS)[0]
+        check("1.6x is still OVER when the machine changes speed",
+              not row["wall_ok"] and row["rust_wall_ms"] / row["c_wall_ms"] < 1.1)
+
         # `--warn-wall` must block on RSS and NOT on wall, or it is just
         # `--warn` with a longer name. Driven through `run` with stand-in
         # binaries so the exit code itself is what is asserted.
@@ -784,8 +820,9 @@ def main(argv=None):
                          "this gate measures is invisible at ambient scale")
     ap.add_argument("--fds", type=int, default=8,
                     help="open fds per synthetic process (default 8)")
-    ap.add_argument("--repeats", type=int, default=7,
-                    help="interleaved runs per side; the median is used (default 7)")
+    ap.add_argument("--repeats", type=int, default=15,
+                    help="interleaved pairs of runs; the wall ratio is the "
+                         "median of each pair's (default 15)")
     ap.add_argument("--warn", action="store_true",
                     help="advisory: report everything and exit 0")
     ap.add_argument("--warn-wall", action="store_true",

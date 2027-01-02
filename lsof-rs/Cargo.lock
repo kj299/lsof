@@ -41,7 +41,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "lsof-backend-freebsd"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "lsof-core",
  "lsof-getpw",
@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "lsof-backend-linux"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "lsof-core",
  "lsof-getpw",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "lsof-backend-windows"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "lsof-core",
  "windows-sys",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "lsof-cli"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "lsof-backend-freebsd",
  "lsof-backend-linux",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "lsof-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "regex",
  "regex-syntax",
@@ -86,21 +86,21 @@ dependencies = [
 
 [[package]]
 name = "lsof-ctype"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "lsof-getpw"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "lsof-sigpipe"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "libc",
 ]
