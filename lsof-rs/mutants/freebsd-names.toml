@@ -1,0 +1,64 @@
+# The mutants of FreeBSD's host and service names (2027-01-02, DIVERGENCES
+# 185), in the code that builds on every host: how a C library answer is
+# read, and which rows are named.
+#
+#   python3 ../porting-kit/harnesses/port-mutation/mutate_port.py --first-kill mutants/freebsd-names.toml
+
+[run]
+dir = ".."
+
+[[run.gate]]
+name = "unit"
+cmd = ["cargo", "test", "-p", "lsof-backend-freebsd", "-p", "lsof-cli", "--lib", "--bins"]
+timeout = 900
+
+[[mutant]]
+name = "buffer-size-forgotten"
+rule = "libc keeps its buffer from one lookup to the next, and a scan shows it"
+[[mutant.edit]]
+file = "crates/lsof-backend-freebsd/src/netnames.rs"
+old = '''            Asked::Found(service) => return Some(service),'''
+new = '''            Asked::Found(service) => {
+                *size = SERV_START;
+                return Some(service);
+            }'''
+
+[[mutant]]
+name = "buffer-past-the-largest"
+rule = "getserv() gives up past SERVENT_STORAGE_MAX"
+[[mutant.edit]]
+file = "crates/lsof-backend-freebsd/src/netnames.rs"
+old = '''size.saturating_mul(2) > SERV_MAX'''
+new = '''*size > SERV_MAX'''
+
+[[mutant]]
+name = "port-in-host-order"
+rule = "s_port is in network order"
+[[mutant.edit]]
+file = "crates/lsof-backend-freebsd/src/netnames.rs"
+old = '''map_or(0, u16::from_be)'''
+new = '''unwrap_or(0)'''
+
+[[mutant]]
+name = "erange-with-an-entry-grows"
+rule = "getserv() asks again only where there is no entry"
+[[mutant.edit]]
+file = "crates/lsof-backend-freebsd/src/netnames.rs"
+old = '''    let Some((name, port, protocol)) = entry else {'''
+new = '''    let Some((name, port, protocol)) = entry.filter(|_| rc != ERANGE) else {'''
+
+[[mutant]]
+name = "string-without-its-nul"
+rule = "a string no NUL ends in the buffer is none"
+[[mutant.edit]]
+file = "crates/lsof-backend-freebsd/src/netnames.rs"
+old = '''    rest.get(..rest.iter().position(|&b| b == 0)?)'''
+new = '''    rest.get(..rest.iter().position(|&b| b == 0).unwrap_or(rest.len()))'''
+
+[[mutant]]
+name = "bsd-row-not-known"
+rule = "a FreeBSD row's `->*:*` is the composition, and is named"
+[[mutant.edit]]
+file = "crates/lsof-cli/src/main.rs"
+old = '''    let backend_name = if info.is_bsd() {'''
+new = '''    let backend_name = if false {'''

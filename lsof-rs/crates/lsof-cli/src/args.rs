@@ -469,7 +469,8 @@ fn digits_value(digits: &str) -> usize {
 /// bracketed `[::ffff:a.b.c.d]` lsof-rs printed on Linux before 2026-11-14
 /// does not come back. Windows names its
 /// sockets by default whatever this says (its backend resolves them as it
-/// gathers, under the same `-n`/`-P`); on FreeBSD nothing names them.
+/// gathers, under the same `-n`/`-P`), and so does FreeBSD, by asking its
+/// C library as each row is written (DIVERGENCES 185).
 pub const LINUX_NAMES_BY_DEFAULT: bool = true;
 
 /// `-r`'s delay where it gives none: the C's `RPTTM`.
@@ -1663,9 +1664,8 @@ fn parse_options<'s>(
                 // `+M`, `-M`: whether the C asks the portmapper for the
                 // programs registered on a port it names (`FportMap`; `-M`
                 // is its default). FreeBSD's C has the pair (`[+|-M]`) and
-                // Linux's does not. lsof-rs asks no portmapper, and on
-                // FreeBSD names no port either: both are read, and change
-                // nothing (DIVERGENCES 183).
+                // Linux's does not. lsof-rs asks no portmapper: both are
+                // read, and change nothing (DIVERGENCES 183, 185).
                 'M' if freebsd_options() => {}
                 'Z' if !freebsd_options() => {
                     if (host.selinux_enabled)() {

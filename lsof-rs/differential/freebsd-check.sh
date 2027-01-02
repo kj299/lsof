@@ -22,7 +22,9 @@
 # Binaries built elsewhere can be compared with LSOF_C and LSOF_RS:
 #   LSOF_C=/usr/local/sbin/lsof LSOF_RS=$HOME/lsof sh freebsd-check.sh compare
 #
-# Every lsof run here has -n -P: no name is looked up, nothing leaves the host.
+# Nothing leaves the host: every lsof run here has -n -P, so that no name is
+# looked up, but those of row 185, which name the script's own loopback
+# sockets with RES_OPTIONS=attempts:0, under which no name server is asked.
 # And each is held to 2 GiB of address space and 60 seconds (LSOF_VMEM_KB,
 # LSOF_TIMEOUT): the C's `+M` waits on a portmapper that is not there, and a
 # run of the C has grown past 4 GB on a test host.
@@ -434,6 +436,17 @@ EOF
                 "4:$((port + 4))" "6:$((port + 4))" "4:$((port + 5))" "6:$((port + 5))" "TCP@127.0.0.1:$port"; do
                 run -n -P -a -p "$SK" -F f -i$spec
             done
+            # Row 185: the hosts' and the ports' names.
+            (
+                RES_OPTIONS=attempts:0; export RES_OPTIONS
+                run -a -p "$SK" -d 3-30
+                run -n -a -p "$SK" -d 3-30
+                run -P -a -p "$SK" -d 3-30
+                run -a -p "$SK" -d 3-30 -F pfn
+                runjs -a -p "$SK" -d 3-30 -J
+                echo "$same $differ" > "$work/tally"
+            )
+            read -r same differ < "$work/tally"
             # Row 181: -s with -i.
             run -n -P -a -p "$SK" -F f -i -s TCP:CLOSED
             run -n -P -a -p "$SK" -F f -i -s TCP:LISTEN

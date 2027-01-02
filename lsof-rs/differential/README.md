@@ -181,8 +181,9 @@ sh lsof-rs/differential/freebsd-check.sh compare
 --no-fail-fast`, so one failing suite does not hide the next. `compare`
 takes `LSOF_C` and `LSOF_RS` for binaries built elsewhere and `DIR` for its
 work directory, and writes `lsof-rs-freebsd-compare-<user>.txt` where it is
-run. Every lsof it runs has `-n -P`: no name is looked up and nothing leaves
-the host (DIVERGENCES 185 is what the two print without them).
+run. Every lsof it runs has `-n -P`, so no name is looked up, but for row
+185's, which name the script's own loopback sockets under
+`RES_OPTIONS=attempts:0`; nothing leaves the host.
 
 Reading the result. Each comparison prints `=== lsof ARGS`, both exit
 statuses and line counts, and then `SAME` or a unified diff of the C's output

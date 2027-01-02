@@ -79,6 +79,7 @@ it is a gap, not a formatting choice.
 | `/etc/hosts`, `/etc/services`, `/etc/host.conf` (or the file `RESOLV_HOST_CONF` names), `/etc/nsswitch.conf` (and Windows' `drivers\etc\services`), read for an `-i @name` or `-i :name`; `/proc/self/auxv`, read where `RESOLV_HOST_CONF` is set | operator, but arbitrary bytes | semi-trusted | `lsof-core::netnames`, `lsof-backend-linux::netnames` | `netnames` |
 | the system's resolver's answer to an `-i @name` the hosts file does not hold (`getaddrinfo()` through `std`): addresses only | **a remote name server**, and whoever is on the path to it | **hostile** to availability; the addresses untrusted | `lsof-core::netnames::system_addresses` | not applicable: no bytes of the answer are parsed here (libc parses the reply, `std` hands over addresses); see below |
 | Linux: the replies to the PTR queries a socket's NAME makes, by default (`-n` turns them off; DIVERGENCES 154), over UDP and, after a truncated reply or under `use-vc`, TCP | **a remote name server**, and whoever can send to this host's ephemeral port | **hostile**: parsed here, and printed | `lsof-core::dns` (the reply's readers, the query loop), `lsof-backend-linux::dns` (the sockets) | `dns_reply` (every reader and the whole loop over a transport made of the input; `-timeout=10`) |
+| FreeBSD: what the C library answers for a socket's names, by default (`-n -P` turns them off; DIVERGENCES 185), and for `-i :name`: `gethostbyaddr_r(3)`, `getservbyport_r(3)`, `getservent_r(3)`, `getservbyname_r(3)`, from the sources nsswitch.conf names | the operator for the files and modules; **a remote name server** for a PTR reply | the modules trusted as the C trusts them; the answer untrusted and printed, **hostile** to availability | `lsof-backend-freebsd::sys` (the calls: a buffer, a struct), `::netnames` (the reading) | not applicable: the C library parses the reply; lsof-rs reads a name's bytes from its own buffer |
 | Linux: `/etc/resolv.conf` and `RES_OPTIONS` (not in secure-execution mode), `/etc/host.conf` (or `RESOLV_HOST_CONF`'s) and `RESOLV_ADD_TRIM_DOMAINS`/`RESOLV_OVERRIDE_TRIM_DOMAINS`, and `/etc/hosts`, `/etc/services` and `/etc/nsswitch.conf` read for a socket's NAME | operator; the variable the invoking user | semi-trusted | `lsof-core::dns::ResolvConf`, `lsof-core::netnames` | `dns_reply`, `netnames` |
 | `-r mFMT`: the format, `TZ`, `TZDIR` (not in secure-execution mode), and the zone file they name or `/etc/localtime` | the invoking user; the operator for the zone files | untrusted | `lsof-core::timefmt` | `timefmt` |
 | `+m m`: the mount supplement file | the invoking user | untrusted | `lsof-backend-linux::mounts::parse_supplement` | `mount_supplement` |
@@ -1027,6 +1028,11 @@ because `std` has no reverse lookup and these crates may not call
   2.80 MB (1.29x) (the
   resource gate's `names-silent-resolver`, one sample; it varies from run
   to run).
+* *On FreeBSD* the C library asks and parses, as for the C: what a server can
+  do to its resolver it can do to the C's. lsof-rs gives it a buffer and its
+  true length, reads a name only where it lies in that buffer, and prints it
+  through the same escaping; a silent server holds a run for
+  `resolv.conf(5)`'s timeouts, each address once. Measured (DIVERGENCES 185).
 * *What a run keeps.* Each distinct address's name, cut at 4,097 bytes (past
   what the C's NAME buffer prints: a longer one prints as no name at all);
   each port's service name; once the C's ten single lookups are spent, the
@@ -1129,15 +1135,20 @@ wrapper's user may read the file anyway. Until 2026-11-21 the file was
 opened as the effective user with no check at all. On FreeBSD the zone file is opened the same way, with FreeBSD's
 `O_NONBLOCK`, and anything but a regular file is not read.
 
-**The FreeBSD backend's FFI is six libc calls, and it reads bytes, never
-structs.** `std` has no `sysctl`, so `lsof-backend-freebsd` declares
+**The FreeBSD backend's FFI for its records is six libc calls, and it reads
+bytes, never structs.** `std` has no `sysctl`, so `lsof-backend-freebsd` declares
 `sysctl`, `sysctlbyname`, `getfsstat`, `statfs`, `geteuid` and (for the
 helper below) `closefrom` itself, in `src/sys.rs`, the only module where
 `#![deny(unsafe_code)]` is lifted: seven `unsafe` blocks, each a call, none
 added or changed by the 2026-11-21 work. Each
 wrapper owns a byte vector of the size it tells the kernel, and returns it
 truncated to what the kernel wrote; no pointer outlives a call, and no
-returned byte is cast to a Rust type. Everything after that is safe code in
+returned byte is cast to a Rust type. Since 2027-01-02 five more blocks there
+call `netdb.h`'s `gethostbyaddr_r()`, `getservbyport_r()`,
+`getservbyname_r()`, `getservent_r()` and `setservent()`/`endservent()`
+(DIVERGENCES 185). Those fill a struct of pointers; the pointers are compared
+with the buffer's own address and never followed, and a string that is not in
+the buffer is no name. Everything after that is safe code in
 `kinfo.rs`. Every read is bounds-checked and answers `None` past the end. A
 `kinfo_file`'s stated length is trusted only between the fixed part's size
 and the whole record's, and within what is left of the buffer; any other

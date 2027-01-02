@@ -1824,7 +1824,13 @@ fn renamed_socket(
         return None;
     }
     let info = f.socket.as_deref()?;
-    let backend_name = info.display_name(false, false);
+    // A FreeBSD row is composed of the ends the C entered, `->*:*` for a
+    // foreign one that is unspecified (DIVERGENCES 180).
+    let backend_name = if info.is_bsd() {
+        lsof_core::sockname::SocketNames::numeric(info)
+    } else {
+        info.display_name(false, false)
+    };
     if f.base_name().unwrap_or_default() != backend_name {
         return None;
     }
@@ -3503,6 +3509,20 @@ mod tests {
         procs[0].files[0].name = "/a/path".into();
         assert_eq!(run(&["+n", "-p", "1"], &mut procs), 0);
         assert_eq!(procs[0].files[0].name, "/a/path");
+        // A FreeBSD row's unspecified foreign end is written, and its NAME
+        // is the composition all the same (DIVERGENCES 185).
+        let mut procs = vec![socket_proc("0.0.0.0:0", None)];
+        let f = &mut procs[0].files[0];
+        if let Some(info) = f.socket.as_deref_mut() {
+            info.tcp = Some(lsof_core::model::TcpExtInfo {
+                bsd: Some(Default::default()),
+                ..Default::default()
+            });
+            f.name = lsof_core::sockname::SocketNames::numeric(info);
+        }
+        assert_eq!(procs[0].files[0].name, "127.0.0.1:5000->*:*");
+        assert_eq!(run(&["+n", "-p", "1"], &mut procs), 1);
+        assert_eq!(procs[0].files[0].name, "named:5000->*:*");
         // Across cycles one cache: a second pass over the same rows asks
         // nothing more.
         let (sel, format) = parsed(&["+n", "-p", "1"]);

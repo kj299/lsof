@@ -11,6 +11,17 @@ versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — FreeBSD names a socket's hosts and ports (2027-01-02)
+
+- On FreeBSD, sockets are listed by host and service name, as the C lists
+  them: `localhost:ssh`, where it was `127.0.0.1:22`. The names are the
+  system's C library's, so `nsswitch.conf` is followed in full. **Listing
+  sockets there can now send DNS queries**, and waits on a name server that
+  does not answer, as the C does; `-n -P` gives the numbers and sends none
+  (DIVERGENCES 185). `-i :name` asks the C library too.
+- `+M` still asks no portmapper on FreeBSD: the C's waits without end where
+  none runs.
+
 ## [3.1.0] — 2027-01-02
 
 A faster listing, and `-c /regex/` read in your locale, as the C reads it. No

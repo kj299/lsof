@@ -403,15 +403,15 @@ impl Backend for FreeBsdBackend {
         lsof_core::netnames::system_host(name, v6)
     }
 
-    /// `-i :name`: `/etc/services`, whose lines FreeBSD writes as glibc's
-    /// `files` service reads them.
+    /// `-i :name`: `getservbyname(3)`, as the C asks it.
     fn lookup_service(&self, name: &[u8], protocol: &str) -> Option<u16> {
-        lsof_core::netnames::service_in_file(
-            std::path::Path::new("/etc/services"),
-            name,
-            protocol.as_bytes(),
-        )
-        .found()
+        crate::netnames::service_by_name(name, protocol)
+    }
+
+    /// The names of the sockets printed, asked as each row is (DIVERGENCES
+    /// 185).
+    fn name_service(&self) -> Option<Box<dyn lsof_core::sockname::NameService>> {
+        Some(Box::new(crate::netnames::FreeBsdNames))
     }
 
     fn take_nfs_devices(&self) -> Option<HashSet<u64>> {
