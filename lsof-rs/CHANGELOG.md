@@ -26,8 +26,8 @@ option is added or removed, and the keys of `-F` and JSON output are those of
 
 **New:** on Linux, listing a whole system with 400 extra processes takes 1.1
 to 1.2 times as long as the C lsof, where 3.0.0 took about 1.6. The program is
-larger for it: about 0.5 MB on Linux, and a third more to download on Windows,
-where the speed was not measured.
+larger for it: about 0.5 MB on Linux, and 0.7 MB (40%) on Windows, where the
+speed was not measured.
 
 ### Changed — a large listing is faster (2027-01-02)
 
