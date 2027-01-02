@@ -353,6 +353,9 @@ impl<W: Write + ?Sized> Write for WriteRef<'_, W> {
     fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
         self.0.write_all(data)
     }
+    fn write_vectored(&mut self, calls: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        self.0.write_vectored(calls)
+    }
     fn flush(&mut self) -> io::Result<()> {
         self.0.flush()
     }
